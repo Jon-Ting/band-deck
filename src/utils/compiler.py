@@ -17,13 +17,14 @@ from typing import Iterable
 import yaml
 
 import src.utils.slide_storage as storage_module
+from src.utils.brand import brand_lockup_html
 from src.utils.chordpro_parser import ChordPosition, ChordProLine
 from src.utils.html_renderer import render_html
 from src.utils.marp_generator import (
     MarpOptions,
     STYLE_PRESETS,
     _assemble_marp_document,
-    _generate_section_slide,
+    _generate_arrangement_slides,
     _generate_title_slide,
 )
 from src.utils.slide_storage import _slide_path, list_slides
@@ -99,7 +100,7 @@ def _load_song_yaml(slide_id: str) -> SongYAML:
 
 def _build_index_slide(entries: Iterable[tuple[int, str]]) -> str:
     """Build a Marp slide listing each compiled song with anchor links."""
-    lines = ["# Song Index", ""]
+    lines = [brand_lockup_html(), "", "# Song Index", ""]
     for position, title in entries:
         lines.append(f"- [{title}](#{_anchor_id(position)})")
     return "\n".join(lines)
@@ -108,9 +109,8 @@ def _build_index_slide(entries: Iterable[tuple[int, str]]) -> str:
 def _generate_combined_marp(ordered_songs: list[SongYAML]) -> str:
     """Assemble a single Marp document covering the index and every song."""
     options = MarpOptions()
-    # Compiled decks want the full song map on every section slide so
-    # musicians can see where they are without leaving the deck. The index
-    # slide occupies the first slot and uses the ``practice`` style.
+    # Compiled decks use the practice style so musicians get the navigation
+    # strip and practice notes. The index slide occupies the first slot.
     style_preset = STYLE_PRESETS["practice"]
     entries = [(position, song.title) for position, song in enumerate(ordered_songs)]
     slides: list[str] = [_build_index_slide(entries)]
@@ -122,26 +122,7 @@ def _generate_combined_marp(ordered_songs: list[SongYAML]) -> str:
         )
         title_slide = anchor_block + _generate_title_slide(song, options, style_preset)
         slides.append(title_slide)
-
-        for current_index, section_name in enumerate(song.arrangement):
-            section = song.sections.get(section_name)
-            if section is None:
-                continue
-            next_section = (
-                song.arrangement[current_index + 1]
-                if current_index + 1 < len(song.arrangement)
-                else None
-            )
-            slides.append(
-                _generate_section_slide(
-                    song=song,
-                    section=section,
-                    current_index=current_index,
-                    next_section=next_section,
-                    options=options,
-                    preset=style_preset,
-                )
-            )
+        slides.extend(_generate_arrangement_slides(song, options, style_preset))
 
     return _assemble_marp_document(slides, options, "practice")
 

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">Band-Deck</title>
+  <desc id="desc">A beamed music note made from two slide cards on an indigo tile.</desc>
+  <defs>
+    <linearGradient id="bd-tile" x1="8" y1="3" x2="56" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4338ca"/>
+      <stop offset=".55" stop-color="#4c1d95"/>
+      <stop offset="1" stop-color="#35157e"/>
+    </linearGradient>
+    <radialGradient id="bd-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(56 59) rotate(-140) scale(35)">
+      <stop stop-color="#fb923c" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#fb923c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bd-beam" x1="26" y1="14" x2="54" y2="44" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fffdf8"/>
+      <stop offset="1" stop-color="#f3e8d5"/>
+    </linearGradient>
+    <linearGradient id="bd-head" x1="14" y1="34" x2="52" y2="50" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fcd34d"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+    <clipPath id="bd-clip">
+      <rect x="2" y="2" width="60" height="60" rx="17"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#bd-clip)">
+    <rect x="2" y="2" width="60" height="60" fill="url(#bd-tile)"/>
+    <circle cx="56" cy="59" r="35" fill="url(#bd-glow)"/>
+    <circle cx="50" cy="10" r="22" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="1.5"/>
+    <circle cx="50" cy="10" r="31" fill="none" stroke="#fff" stroke-opacity=".06" stroke-width="1.5"/>
+    <path d="M28 42.5V19.5L52 14V37.5" fill="none" stroke="url(#bd-beam)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="11.5" y="37.5" width="17" height="12.5" rx="4.8" transform="rotate(-12 20 43.75)" fill="url(#bd-head)"/>
+    <rect x="36.5" y="32" width="17" height="12.5" rx="4.8" transform="rotate(-12 45 38.25)" fill="url(#bd-head)"/>
+    <path d="M17.2 43.4l6-1.3M42.2 37.9l6-1.3" fill="none" stroke="#fffaf0" stroke-opacity=".75" stroke-width="1.8" stroke-linecap="round"/>
+  </g>
+</svg>

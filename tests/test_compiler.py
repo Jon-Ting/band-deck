@@ -121,6 +121,24 @@ class TestCompileSlidesHtml:
         assert 'id="song-0"' in html_content
         assert 'id="song-1"' in html_content
 
+    def test_compiled_deck_keeps_blank_line_split_sections(self, monkeypatch):
+        _install_fake_marp(monkeypatch)
+        song = _verse_one_song("slide-split", "Split Song")
+        song["sections"]["Verse 1"]["lines"] = [
+            {"text": "First part", "chords": []},
+            {"text": "", "chords": []},
+            {"text": "Second part", "chords": []},
+        ]
+        _save_yaml("slide-split", song)
+
+        output = compile_slides_html(["slide-split"])
+
+        html_content = Path(output).read_text(encoding="utf-8")
+        assert "## Verse 1 (1 of 2)" in html_content
+        assert "## Verse 1 (2 of 2)" in html_content
+        assert "First part" in html_content
+        assert "Second part" in html_content
+
     def test_raises_when_slide_ids_is_empty(self):
         with patch("src.utils.compiler.list_slides", return_value=[]):
             import pytest as _pytest

@@ -6,48 +6,57 @@ Band-Deck is a web application that lets you quickly build musician-friendly sli
 
 ## Features
 
-- **Simple Search Interface**: Enter a song name and optionally an artist to find your desired song
-- **Live HTML Preview**: Render the Marp-backed HTML deck in an embedded iframe so chords, sections, and overflow look right before you commit
-- **YAML-Based Editing**: Tweak metadata, target key, BPM, time signature, section arrangement, and practice notes in the YAML editor pane; the preview auto-regenerates after a short debounce and `/api/validate` surfaces structural errors, slide-overflow warnings, and licensing notices inline
-- **Multi-format Save & Download**: Save slides as YAML source, Marp markdown, and rendered HTML; all three formats stay available for re-download after editing. PDF is part of the format contract and will be honoured by future renderer output, but the standard `save_slide` path currently does not emit a `.pdf` artefact.
-- **Slide Library**: List, re-download, update, or delete any saved slide from the **Saved Slides** panel without re-searching
-- **Batch Compilation**: Combine multiple saved slides into a single HTML deck with a clickable index page that the whole band can scroll through
-- **Cleanup**: One-click removal of orphan / scratch files under `data/saved_slides/` via the **Cleanup Temporary Files** action (handy when the renderer leaves stray outputs behind)
-- **Error Handling**: Clear feedback when a song cannot be found, the Marp CLI is missing, validation fails, or the slide-storage layer refuses an I/O operation
+- **Simple Search Interface**: Enter a song title and optionally an artist or a new key to find your desired song. This is the first and main action on the page.
+- **Optional Goal Assistant**: The collapsed **Plan with a goal** panel at the bottom lets you describe a deck in words. It is separate from the main search flow. The page header shows **AI: on** or **AI: off**. Select that badge to open the panel and read what AI can do on this server.
+- **Live HTML Preview**: Render the Marp-backed HTML deck in an embedded iframe so chords, sections, and overflow look right before you commit. Slides use a warm paper background with soft colour washes and a subtle sound-ring motif. Click the preview, then use arrows / Space to move and F for fullscreen; Esc leaves fullscreen.
+- **Form-Based Editing**: Edit title, target key, capo, BPM, time signature, display options, and lyrics/chords in the **Edit song details** panel. Add a section with **Add new section**, rename a section in its **Section name** box (press Enter or click away), and remove a section with **Delete section**. Renaming a section also updates the arrangement, repeat counts, and practice notes that use its name. Leave an empty line inside a section's lyrics and chords to split that section into more slides. In the **Edit arrangement** panel, reorder sections, add or remove them with the row buttons, and add practice note boxes below the **Add section** box. Choose the slide for each note; notes show under that slide. The preview updates shortly after you stop typing. Put chords in square brackets before the syllable that changes, for example `[G]Amazing grace`.
+- **Checks & Validation**: Errors, warnings, slide-overflow warnings, and licensing notices appear in one **Checks** panel. Errors block saving and downloading; warnings and overflow notes are for review.
+- **Multi-format Save & Download**: Download the current deck as HTML, Marp markdown, YAML source, PDF, or PowerPoint (PPTX; both need Marp CLI). Save slides to keep YAML, Marp, and rendered HTML copies.
+- **Slide Library**: Saved slides appear as cards, newest first, with preview, format choice, download, and delete (with confirmation). **Preview** opens the saved slide in a dialog with the same slide navigation controls as the live preview.
+- **Batch Compilation**: Select saved slides with the checkboxes and click **Compile N slides into one deck** to download one HTML deck with a clickable index page. Slides are combined in the order shown (newest first).
+- **Cleanup**: One-click removal of orphan / scratch files under `data/saved_slides/` via the **Clean up temporary files** action (handy when the renderer leaves stray outputs behind)
+- **Error Handling**: Clear feedback in inline notices and toast messages when a song cannot be found, the Marp CLI is missing, validation fails, or the slide-storage layer refuses an I/O operation
 
 ## How to Use
 
 1. **Access the Application**: Run the Flask app locally per the docs (see [README → Installation](../README.md)) and open **http://localhost:5000** in your browser.
 
-2. **Search for a Song**:
-   - Enter the song name in the "Song Name" field
-   - Optionally enter the artist name for more accurate results
-   - Click "Generate Slide"
+2. **Find a Song**:
+   - Enter the song title in the "Song title" field
+   - Optionally enter an artist or a key
+   - Click **Generate slides**
 
 3. **Preview & Edit**:
-   - Once found, the song appears in the live HTML preview pane (orbit-style navigation: `→` / `Space` / `PageDown` for next, `←` / `PageUp` for previous)
-   - Switch the slide style between `practice` (chords above lyrics), `performance` (lyrics only), or `simple` from the style picker
-   - Edit metadata, target key, BPM, time signature, section arrangement, or practice notes directly in the YAML editor — the preview re-renders after a 500 ms debounce, and `/api/validate` flags any structural issues (overflow, missing fields, licensing markers) inline
+   - Once found, the song appears in the live preview pane. Use the Previous / Next buttons, or click the preview and use the keys: `→` / `Space` / `PageDown` for next, `←` / `PageUp` for previous, `F` for fullscreen, and `Esc` to leave fullscreen
+   - Switch the slide style between `practice` (chords above lyrics), `performance` (lyrics only), or `simple` in **Edit song details**
+   - Edit metadata, target key, BPM, time signature, copyright, license number, and lyrics directly in **Edit song details**; the preview re-renders after a 500 ms debounce
+   - To add a section, select **Add new section** under Lyrics and Chords, then type its name and lyrics. To rename a section, change its **Section name** box and press Enter or click away. To remove a section, select **Delete section** and confirm. The last section cannot be deleted
+   - To split a section into multiple slides, leave an empty line between lines in its lyrics and chords box. The section appears as `Section (1 of 2)`, `Section (2 of 2)`, and so on
+   - To add a practice note for one slide, open **Edit arrangement** and select **Add note** under **Practice Notes**. Pick the slide in the **Slide** list, and type the note. Split slides and repeated section slides each appear in the list. Select **Remove** to delete the note box
+   - Use Enter to add a new line or row. Use Ctrl+Enter (Cmd+Enter on Mac) to refresh the preview at once
+   - Use **Edit arrangement** to reorder sections (drag or arrow buttons). Select **+** on a row to duplicate that row right after it, or use the **Add section** box to append a section at the end. Select **-** to remove only that row. The **Practice Notes** section sits below the **Add section** box
+   - Review the **Checks** panel. Fix errors before you download or save; warnings and overflow notes are optional to review
 
 4. **Save the Slide**:
-   - Click **Save Slide** to persist the current YAML/Marp/HTML artefacts to `data/saved_slides/`
-   - The save response carries the slide UUID and the `filenames` map so you can see exactly which formats landed on disk
+   - Click **Save slide** to persist the current edits as YAML/Marp/HTML files under `data/saved_slides/`
+   - The saved card shows the title, artist, key, and save date
 
 5. **Download a Specific Format**:
-   - From the **Saved Slides** panel pick the slide and choose a format:
-     - `HTML` — the rendered Marp-backed deck (open in any modern browser, no network required)
-     - `Marp` — the underlying Marp markdown (re-render with the Marp CLI on another machine)
-     - `YAML` — the structured song definition (round-trippable through `/api/preview` and `/api/regenerate`)
-     - `PDF` — `pdf` is accepted by `/api/saved_slide/<id>/download/pdf` so the route stays stable, but the standard save path does not write a `.pdf` artefact today, so a download will return `404 Format pdf not available for this slide` until a PDF-emitting renderer is integrated
-   - Each download is a single file attachment served from `GET /api/saved_slide/<id>/download/<format>`
+   - From the action bar choose a format and click **Download**. HTML, Marp markdown, YAML source, PDF, and PowerPoint (PPTX) are available; PDF and PPTX need Marp CLI
+   - From a saved slide card click **Preview** to view the saved deck in a dialog, or choose a format and click **Download** to get the stored file
 
 6. **Batch Compile Multiple Songs**:
-   - Tick the slides you want in the **Saved Slides** panel
-   - Click **Compile Selected** — the app posts to `/api/compile` and returns a single `Compiled_Slide_Deck.html` with a clickable index page at the front and one anchor per slide
-   - Open the compiled deck in any browser and use it during a full set without switching tabs
+   - Tick the checkboxes for the slides you want in the **Saved slides** panel
+   - Click **Compile N slides into one deck** — the app posts the selected ids to `/api/compile` and downloads a single `Compiled_Slide_Deck.html` with a clickable index page and one anchor per slide
+   - Slides are combined in the order shown in the list (newest first)
 
-7. **Start a New Search**:
-   - Type a new song name into the **Song Name** field and click "Generate Slide" to search for another song
+7. **Optional Goal Assistant**:
+   - Check the **AI: on** or **AI: off** badge in the page header to see whether AI is available. If AI is off or fails, the app still makes the deck with built-in steps
+   - Open **Plan with a goal** at the bottom of the page, describe the deck you want, and click **Run goal**. The app lists each step, its source, and any review items
+   - In the goal text, give the song name. You can also give the author/artist and the target key. Select a deck type: **practice** (chords above lyrics), **performance** (lyrics only), or **simple**. You can also list output formats: **yaml**, **marp**, or **html**. For example: *Make a practice deck for Amazing Grace by Traditional in G with html*
+
+8. **Start a New Search**:
+   - Type a new song title into the **Song title** field and click **Generate slides** to search for another song
 
 ## Data Sources
 
@@ -69,7 +78,7 @@ By using this application you acknowledge that:
 
 The downloaded artefacts can be opened directly in any modern browser (HTML), re-rendered through the Marp CLI (Marp markdown), or re-imported into `/api/preview` (YAML). From there you can:
 
-1. **Project from the browser**: open the downloaded `.html` deck — Marp's `<script>` disables arrow-key scrolling on the page so it cycles slides cleanly. Use `F` for fullscreen, `P` for presenter mode, and `→` / `Space` / `PageDown` / `←` / `PageUp` to navigate
+1. **Project from the browser**: open the downloaded `.html` deck — Marp's `<script>` disables arrow-key scrolling on the page so it cycles slides cleanly. Use `F` for fullscreen and `→` / `Space` / `PageDown` / `←` / `PageUp` to navigate
 2. **Print to paper**: open the HTML in your browser and print to PDF (`Ctrl/Cmd-P` → "Save as PDF") or send directly to a printer — use **landscape** orientation and **Fit to page** for best results
 3. **Re-render on another machine**: take the `.marp.md` file and run `marp --html <file>.marp.md -o <file>.html` with any Marp CLI 3.x install
 4. **Project directly from the application** during services, concerts, rehearsals, or lessons — `http://localhost:5000` keeps the live preview in sync with your edits

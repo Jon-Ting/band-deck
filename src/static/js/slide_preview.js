@@ -7,12 +7,35 @@
 }(typeof window !== 'undefined' ? window : globalThis, function() {
     'use strict';
 
-    const SLIDE_SELECTOR = [
-        'section',
-        '.bespoke-slide',
-        '[data-marpit-pagination]',
+    const SLIDE_SELECTORS = [
         'svg[data-marpit-svg]',
-    ].join(',');
+        '[data-marpit-pagination]',
+        '.bespoke-marp-slide',
+        '.bespoke-slide',
+        'section',
+    ];
+
+    const PREVIEW_STYLE_ID = 'band-deck-preview-style';
+
+    // Keys that Marp's built-in controller also handles. The preview takes
+    // ownership of these so Marp does not move slides behind our back.
+    const PREVIEW_OWNED_KEYS = new Set([
+        'ArrowLeft',
+        'ArrowRight',
+        'ArrowUp',
+        'ArrowDown',
+        'PageUp',
+        'PageDown',
+        ' ',
+        'Home',
+        'End',
+        'f',
+        'F',
+        'o',
+        'O',
+        'p',
+        'P',
+    ]);
 
     class SlidePreview {
         constructor(containerOrId, options = {}) {
@@ -24,9 +47,9 @@
             this.currentSlide = 0;
             this.totalSlides = 0;
             this.htmlContent = '';
-            this.presenterMode = false;
             this.fullscreenMode = false;
             this.warnings = [];
+            this._iframeKeyHandlerBound = false;
 
             this._build();
             this._bindEvents();
@@ -38,8 +61,20 @@
             this.currentSlide = 0;
             this.totalSlides = this._resolveSlideCount(options);
             this.warnings = Array.isArray(options.warnings) ? options.warnings : [];
-            this.iframe.onload = () => this._syncIframeSlide();
-            this.iframe.srcdoc = this.htmlContent;
+            this._iframeKeyHandlerBound = false;
+            this.iframe.onload = () => {
+                this._prepareIframe();
+                this._bindIframeKeys();
+                this._syncIframeSlide();
+            };
+            // Marp's embedded script also handles wheel, touch, and key
+            // navigation. That conflicts with the preview, which hides every
+            // slide except the active one, and leaves blank space on scroll.
+            // The preview owns navigation, so load the deck without scripts.
+            this.iframe.srcdoc = this.htmlContent.replace(
+                /<script\b[^>]*>[\s\S]*?<\/script>/gi,
+                '',
+            );
             this._renderWarnings();
             this._updateControls();
         }
@@ -82,26 +117,6 @@
             });
         }
 
-        togglePresenterMode(force) {
-            this.presenterMode = force === undefined ? !this.presenterMode : Boolean(force);
-            this.root.classList.toggle('is-presenter-mode', this.presenterMode);
-            this.presenterButton.setAttribute('aria-pressed', String(this.presenterMode));
-            this.presenterButton.textContent = this.presenterMode ? 'Presenter On' : 'Presenter';
-            this.iframe.dataset.presenterMode = String(this.presenterMode);
-
-            const iframeDocument = this._iframeDocument();
-            if (iframeDocument?.body?.classList) {
-                iframeDocument.body.classList.toggle('band-deck-presenter-mode', this.presenterMode);
-            }
-
-            this._postMessage({
-                type: 'band-deck:presenter-mode',
-                enabled: this.presenterMode,
-            });
-            this._dispatch('slidepreview:presenter-mode', { enabled: this.presenterMode });
-            return this.presenterMode;
-        }
-
         async toggleFullscreen(force) {
             const shouldEnable = force === undefined ? !this.fullscreenMode : Boolean(force);
 
@@ -109,19 +124,35 @@
                 if (this.container.requestFullscreen) {
                     await this.container.requestFullscreen();
                 }
-                this.fullscreenMode = true;
+                this._applyFullscreenState(true);
             } else {
                 if (this.document.fullscreenElement && this.document.exitFullscreen) {
                     await this.document.exitFullscreen();
                 }
-                this.fullscreenMode = false;
+                this._applyFullscreenState(false);
             }
 
-            this.root.classList.toggle('is-fullscreen', this.fullscreenMode);
-            this.fullscreenButton.setAttribute('aria-pressed', String(this.fullscreenMode));
-            this.fullscreenButton.textContent = this.fullscreenMode ? 'Exit Fullscreen' : 'Fullscreen';
             this._dispatch('slidepreview:fullscreen', { enabled: this.fullscreenMode });
             return this.fullscreenMode;
+        }
+
+        _applyFullscreenState(enabled) {
+            this.fullscreenMode = Boolean(enabled);
+            this.root.classList.toggle('is-fullscreen', this.fullscreenMode);
+            this.fullscreenButton.setAttribute('aria-pressed', String(this.fullscreenMode));
+            this.fullscreenButton.textContent = this.fullscreenMode ? 'Exit fullscreen' : 'Fullscreen';
+        }
+
+        _syncFullscreenState() {
+            const isFullscreen = Boolean(
+                this.document.fullscreenElement
+                && this.document.fullscreenElement === this.container
+            );
+            if (isFullscreen === this.fullscreenMode) {
+                return;
+            }
+            this._applyFullscreenState(isFullscreen);
+            this._dispatch('slidepreview:fullscreen', { enabled: this.fullscreenMode });
         }
 
         _build() {
@@ -134,15 +165,12 @@
             this.statusLabel = this._element('span', 'html-slide-preview__status');
             this.statusLabel.setAttribute('aria-live', 'polite');
             this.nextButton = this._button('Next', 'Next slide');
-            this.presenterButton = this._button('Presenter', 'Toggle presenter mode');
-            this.presenterButton.setAttribute('aria-pressed', 'false');
             this.fullscreenButton = this._button('Fullscreen', 'Toggle fullscreen preview');
             this.fullscreenButton.setAttribute('aria-pressed', 'false');
 
             this.toolbar.appendChild(this.previousButton);
             this.toolbar.appendChild(this.statusLabel);
             this.toolbar.appendChild(this.nextButton);
-            this.toolbar.appendChild(this.presenterButton);
             this.toolbar.appendChild(this.fullscreenButton);
 
             this.stage = this._element('div', 'html-slide-preview__stage');
@@ -164,26 +192,111 @@
         _bindEvents() {
             this.previousButton.addEventListener('click', () => this.previous());
             this.nextButton.addEventListener('click', () => this.next());
-            this.presenterButton.addEventListener('click', () => this.togglePresenterMode());
             this.fullscreenButton.addEventListener('click', () => this.toggleFullscreen());
-            this.root.addEventListener('keydown', (event) => this._handleKeydown(event));
+            this.root.addEventListener('keydown', (event) => {
+                if (!this._isInteractiveTarget(event.target)) {
+                    this._handleKeydown(event);
+                }
+            });
             this.root.setAttribute('tabindex', '0');
+            if (this.document?.addEventListener) {
+                this.document.addEventListener('fullscreenchange', () => this._syncFullscreenState());
+            }
+        }
+
+        _prepareIframe() {
+            const iframeDocument = this._iframeDocument();
+            if (!iframeDocument || typeof iframeDocument.createElement !== 'function') {
+                return;
+            }
+            const alreadyInjected = typeof iframeDocument.getElementById === 'function'
+                ? iframeDocument.getElementById(PREVIEW_STYLE_ID)
+                : null;
+            if (alreadyInjected) {
+                return;
+            }
+            const target = iframeDocument.head || iframeDocument.body;
+            if (!target) {
+                return;
+            }
+            const style = iframeDocument.createElement('style');
+            style.id = PREVIEW_STYLE_ID;
+            // Marp's built-in toolbar duplicates the preview controls and its
+            // fullscreen, overview, and presenter buttons fail inside an iframe.
+            // Lock the document to the iframe viewport so scrolling cannot
+            // reveal blank space around the slide.
+            style.textContent = [
+                '.bespoke-marp-osc, .bespoke-progress-parent { display: none !important; }',
+                'html, body { height: 100% !important; margin: 0 !important; overflow: hidden !important; }',
+                'svg[data-marpit-svg] { display: block; width: 100vw !important; height: 100vh !important; }',
+            ].join('\n');
+            target.appendChild(style);
+        }
+
+        _bindIframeKeys() {
+            if (this._iframeKeyHandlerBound) {
+                return;
+            }
+            const iframeDocument = this._iframeDocument();
+            if (!iframeDocument) {
+                return;
+            }
+            const listenerTarget = iframeDocument.defaultView
+                && typeof iframeDocument.defaultView.addEventListener === 'function'
+                ? iframeDocument.defaultView
+                : iframeDocument;
+            if (typeof listenerTarget.addEventListener !== 'function') {
+                return;
+            }
+            // Use the capture phase so Marp's own keydown handlers, which are
+            // registered in the bubble phase, never see the event.
+            listenerTarget.addEventListener(
+                'keydown',
+                (event) => this._handleGlobalKeydown(event),
+                true,
+            );
+            this._iframeKeyHandlerBound = true;
+        }
+
+        _handleGlobalKeydown(event) {
+            if (!this.htmlContent || event.defaultPrevented) {
+                return;
+            }
+            if (event.altKey || event.ctrlKey || event.metaKey) {
+                return;
+            }
+            if (this._isInteractiveTarget(event.target)) {
+                return;
+            }
+            if (PREVIEW_OWNED_KEYS.has(event.key)) {
+                event.stopImmediatePropagation?.();
+                event.stopPropagation?.();
+            }
+            this._handleKeydown(event);
+        }
+
+        _isInteractiveTarget(target) {
+            if (!target || !target.tagName) {
+                return false;
+            }
+            const tag = String(target.tagName).toLowerCase();
+            if (['input', 'textarea', 'select', 'button', 'a', 'summary'].includes(tag)) {
+                return true;
+            }
+            return Boolean(target.isContentEditable);
         }
 
         _handleKeydown(event) {
             const key = event.key;
-            if (['ArrowRight', 'PageDown', ' '].includes(key)) {
+            if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(key)) {
                 event.preventDefault?.();
                 this.next();
-            } else if (['ArrowLeft', 'PageUp'].includes(key)) {
+            } else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(key)) {
                 event.preventDefault?.();
                 this.previous();
             } else if (key === 'f' || key === 'F') {
                 event.preventDefault?.();
                 this.toggleFullscreen();
-            } else if (key === 'p' || key === 'P') {
-                event.preventDefault?.();
-                this.togglePresenterMode();
             }
         }
 
@@ -219,10 +332,20 @@
         }
 
         _iframeSlides(iframeDocument) {
-            if (!iframeDocument?.querySelectorAll) {
+            return this._collectSlides(iframeDocument);
+        }
+
+        _collectSlides(root) {
+            if (!root?.querySelectorAll) {
                 return [];
             }
-            return Array.from(iframeDocument.querySelectorAll(SLIDE_SELECTOR));
+            for (const selector of SLIDE_SELECTORS) {
+                const matches = Array.from(root.querySelectorAll(selector));
+                if (matches.length) {
+                    return matches;
+                }
+            }
+            return [];
         }
 
         _iframeDocument() {
@@ -244,7 +367,7 @@
             const parser = this.document.defaultView?.DOMParser || globalThis.DOMParser;
             if (parser) {
                 const parsed = new parser().parseFromString(htmlContent, 'text/html');
-                const count = parsed.querySelectorAll(SLIDE_SELECTOR).length;
+                const count = this._collectSlides(parsed).length;
                 if (count > 0) {
                     return count;
                 }

@@ -62,6 +62,18 @@ Chords are space-padded so they align directly above the syllable they apply to.
 
 ---
 
+## Slide Splits and Practice Notes
+
+A blank `ChordProLine` inside `sections.<name>.lines` marks a slide break. The section then renders as multiple slides, labelled `Section (1 of 2)`, `Section (2 of 2)`, and so on. Blank lines at the start or end are ignored, and consecutive blank lines act as one break.
+
+`practice_notes` maps a slide key to a list of note strings. The title slide uses `general`. For section slides, the first slide of a section uses the section name (for example `Verse 1`). Later split slides use a suffix such as `Verse 1 (slide 2)`. When a section repeats in the arrangement, each occurrence can use a key such as `Verse 1 (repeat 2)` or `Verse 1 (repeat 2, slide 2)`. A plain section key still applies to every repeat for compatibility. Notes are shown under the slide they target. You edit practice notes in the **Edit arrangement** panel, below the **Add section** box. Each arrangement row also has a **+** button that duplicates that row right after it, and a **-** button that removes only that row.
+
+Legacy notes under the lowercase keys `intro`, `interlude`, and `outro` are kept as they are. The arrangement editor does not show them, because slide notes use the section names exactly. Move them to the matching section name to make them show on a slide.
+
+Renaming a section in **Edit song details** updates its key and `name` in `sections`, each arrangement entry, its `section_repeats` entry, and its practice note keys (including split and repeat keys). Deleting a section asks for confirmation, then removes those references too. A practice note key that is also the exact name of another section is treated as that section's note, not as a split or repeat key.
+
+---
+
 ## Slide Metadata JSON (`.json` sidecar)
 
 Each saved slide has a UUID-named JSON sidecar in `data/saved_slides/`.
@@ -75,7 +87,8 @@ Each saved slide has a UUID-named JSON sidecar in `data/saved_slides/`.
     "filenames":    {"yaml": "...yaml",
                      "marp": "...marp.md",
                      "html": "...html",
-                     "pdf":  "...pdf"},        # Optional
+                     "pdf":  "...pdf",         # Optional (not yet server-generated)
+                     "pptx": "...pptx"},       # Optional (Marp CLI v3+)
     "created_at":   str,                       # ISO 8601 UTC
     "updated_at":   str,                       # ISO 8601 UTC
     "bpm":          int | None,                # Optional

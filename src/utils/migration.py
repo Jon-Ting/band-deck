@@ -168,7 +168,6 @@ def _migrate_one(meta: dict[str, Any]) -> bool:
     # rendered placeholder deck.
     placeholder_options = MarpOptions(
         show_metadata=True,
-        show_song_map=True,
         show_practice_notes=False,
     )
     marp_markdown = generate_marp(song, style="practice", options=placeholder_options)

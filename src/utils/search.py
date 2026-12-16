@@ -221,19 +221,8 @@ def clean_song_name_for_url(song_name):
     text = re.sub(r'-+', '-', text)
     return text.strip('-')
 
-def search_song(song_name, artist='', target_key=None, log_mode='preview'):
-    """
-    Search for a song on any registered public chord/lyric source and
-    extract chords/lyrics from its chord-pro HTML. If ``target_key`` is
-    specified, transpose all chords to that key. Returns the song data
-    if found, ``None`` otherwise.
-
-    ``log_mode``: controls which parts of the terminal logs are displayed.
-        - ``all``: all parts (HTML extraction, chord transposition, preview).
-        - ``html``: only the extracted HTML info.
-        - ``chords``: only the original and transposed chords by section.
-        - ``preview``: only the rendered-deck preview info.
-    """
+def _search_worship_together(song_name, artist='', target_key=None, log_mode='preview'):
+    """Search Worship Together and extract chords/lyrics from its HTML."""
     try:
         # Back-compat: the part-3 branch was historically labelled 'pptx'
         # before PPTX export was retired. Map the legacy label to its
@@ -250,7 +239,7 @@ def search_song(song_name, artist='', target_key=None, log_mode='preview'):
             'Accept-Language': 'en-US,en;q=0.5',
             'Connection': 'keep-alive',
         }
-        response = requests.get(url, headers=headers)
+        response = requests.get(url, headers=headers, timeout=15)
         response.raise_for_status()
         soup = BeautifulSoup(response.text, 'html.parser')
         logger.info(f"Response status: {response.status_code}")
@@ -293,11 +282,34 @@ def search_song(song_name, artist='', target_key=None, log_mode='preview'):
             'artist': artist_name,
             'content': lyrics_content,
             'source_url': url,
-            'original_key': original_key
+            'original_key': original_key,
+            'source_name': 'Worship Together',
         }
     except requests.RequestException as e:
         logger.error(f"Error searching for song: {str(e)}")
         return None
     except Exception as e:
         logger.error(f"Error parsing song data: {str(e)}")
-        return None 
+        return None
+
+
+def search_song(song_name, artist='', target_key=None, log_mode='preview'):
+    """Search registered public chord/lyric sources for one song.
+
+    Tries Worship Together first, then WorshipCommons when no page is found.
+    Returns the first matching result in the shared search-result shape, or
+    ``None`` when no source finds the song. ``target_key`` transposes chords
+    when the source key is known.
+    """
+    result = _search_worship_together(
+        song_name,
+        artist=artist,
+        target_key=target_key,
+        log_mode=log_mode,
+    )
+    if result:
+        return result
+    from src.utils.worship_commons_search import search_worship_commons
+
+    return search_worship_commons(song_name, artist=artist, target_key=target_key)
+

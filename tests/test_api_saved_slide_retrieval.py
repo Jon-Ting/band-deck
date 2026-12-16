@@ -1,6 +1,7 @@
 """Tests for saved slide retrieval endpoints."""
 
 import tempfile
+from pathlib import Path
 
 from flask import Flask
 
@@ -103,8 +104,13 @@ class TestSavedSlideRetrievalEndpoints:
         assert set(slide2["filenames"].keys()) == {"yaml", "marp", "html"}
         assert "pptx" not in slide2["filenames"]
 
-    def test_download_slide_legacy_pptx_format_rejected(self):
-        """The legacy PPTX format is no longer a valid download option."""
+    def test_download_slide_pptx_format_recognised_but_not_generated_without_save(
+        self,
+    ):
+        """``pptx`` is a recognised download format token; the per-format
+        route returns 404 ``Format pptx not available`` for a slide that
+        was never PUT (and therefore never had ``render_pptx`` write a
+        real artefact)."""
         client = make_client()
 
         song_data = make_song_data()
@@ -113,12 +119,87 @@ class TestSavedSlideRetrievalEndpoints:
         slide_id = response.get_json()["id"]
 
         response = client.get(f"/api/saved_slide/{slide_id}/download/pptx")
-        # PPTX is no longer in valid_formats, so the request is rejected as
-        # an invalid format rather than being treated as a missing file.
-        assert response.status_code == 400
+        # 400 (invalid format) is wrong here — pptx is in valid_formats.
+        # 404 (not available for this slide) is the correct shape.
+        assert response.status_code == 404
         body = response.get_json()
-        assert "Invalid format" in body["error"]
-        assert "pptx" not in body["valid_formats"]
+        assert "not available" in body["error"]
+        assert "pptx" in body["error"]
+        # The slide's actual format set is just yaml at this stage.
+        assert set(body["available_formats"]) == {"yaml"}
+
+
+    def test_download_slide_format_pptx(self, monkeypatch):
+        """A saved slide whose ``filenames.pptx`` was materialised via
+        ``render_pptx`` downloads with the correct MIME type and a
+        ``.pptx`` filename pattern."""
+        import subprocess
+
+        def fake_run(cmd, **kwargs):
+            output_path = Path(cmd[cmd.index("-o") + 1])
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            # The fake_run only fires when update_slide shells out to
+            # ``marp --pptx`` — which is the path that actually writes a
+            # valid artefact. We deliberately match the bytes here so
+            # the test exercises end-to-end CLI invocation.
+            output_path.write_bytes(b"PK\x03\x04fake pptx bytes")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        monkeypatch.setattr("src.utils.html_renderer.subprocess.run", fake_run)
+
+        client = make_client()
+        # Seed a slide directly via the storage layer (mirrors the
+        # legacy ``save_slide`` behaviour for yaml/html).
+        meta = slide_storage.save_slide(
+            {"search_name": "PPTX Download", "title": "Amazing Grace",
+             "artist": "John Newton", "key": "G"},
+            formats=["yaml"],
+        )
+        slide_id = meta["id"]
+
+        # Now run the real PPTX materialisation through PUT, which is
+        # what an end user would do to download a real PowerPoint.
+        response = client.put(
+            f"/api/saved_slide/{slide_id}",
+            json={
+                "song": {
+                    "title": "Amazing Grace",
+                    "authors": ["John Newton"],
+                    "target_key": "G",
+                    "sections": {
+                        "Verse 1": {
+                            "name": "Verse 1",
+                            "type": "verse",
+                            "lines": [
+                                {
+                                    "text": "Amazing grace",
+                                    "chords": [
+                                        {"chord": "G", "position": 0},
+                                    ],
+                                }
+                            ],
+                        }
+                    },
+                    "arrangement": ["Verse 1"],
+                },
+                "formats": ["yaml", "pptx"],
+            },
+        )
+        assert response.status_code == 200
+        # ``pptx`` now lives in filenames because update_slide ran.
+        body = response.get_json()
+        assert "pptx" in body["filenames"]
+        assert body["filenames"]["pptx"].endswith(".pptx")
+
+        response = client.get(f"/api/saved_slide/{slide_id}/download/pptx")
+        assert response.status_code == 200
+        assert response.mimetype.startswith("application/vnd.openxmlformats")
+        # Real bytes only flow when update_slide's render_pptx call
+        # walked through the monkeypatched subprocess path.
+        assert response.data == b"PK\x03\x04fake pptx bytes"
+        assert "Amazing Grace - John Newton.pptx" in response.headers.get(
+            "Content-Disposition", ""
+        )
 
     def test_download_slide_format_html(self):
         """Test downloading a slide in HTML format."""
@@ -204,7 +285,12 @@ class TestSavedSlideRetrievalEndpoints:
         assert "error" in result
         assert "Invalid format" in result["error"]
         assert "valid_formats" in result
-        assert "pptx" not in result["valid_formats"]
+        # ``pptx`` is now a recognised download format token
+        assert "pptx" in result["valid_formats"]
+
+
+
+
 
     def test_download_slide_nonexistent_id(self):
         """Test that requesting a non-existent slide returns 404."""

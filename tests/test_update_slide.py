@@ -208,7 +208,7 @@ def test_update_slide_invalid_song_data(saved_slide):
 
 
 def test_update_slide_invalid_formats(saved_slide):
-    """Test updating with invalid format list (legacy pptx token rejected)."""
+    """Test updating with invalid format list (unknown tokens only are rejected)."""
     slide_id = saved_slide["id"]
 
     modified_song = {
@@ -227,11 +227,56 @@ def test_update_slide_invalid_formats(saved_slide):
 
     request_data = {
         "song": modified_song,
-        "formats": ["yaml", "invalid_format", "pptx"]
+        "formats": ["yaml", "invalid_format", "another_bad"]
     }
 
     with pytest.raises(ValueError, match="Invalid formats"):
         update_slide(slide_id, request_data)
+
+
+def test_update_slide_accepts_pptx_in_formats(saved_slide, monkeypatch):
+    """The ``pptx`` token is now a recognised update format and the
+    materialised artefact is registered in ``filenames``."""
+    # Stub Marp CLI so the render_pptx call inside update_slide writes
+    # the file rather than failing in CI.
+    import subprocess
+    from pathlib import Path
+
+    def fake_run(cmd, **kwargs):
+        output_path = Path(cmd[cmd.index("-o") + 1])
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"PK\x03\x04fake pptx body")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr("src.utils.html_renderer.subprocess.run", fake_run)
+
+    slide_id = saved_slide["id"]
+
+    modified_song = {
+        "title": "PPTX Test",
+        "authors": ["Test"],
+        "target_key": "C",
+        "sections": {
+            "Verse 1": {
+                "name": "Verse 1",
+                "type": "verse",
+                "lines": [{"chordpro": "[C]Test"}]
+            }
+        },
+        "arrangement": ["Verse 1"],
+    }
+
+    request_data = {
+        "song": modified_song,
+        "formats": ["pptx"],
+    }
+
+    # ``pptx`` is now a valid format token — must NOT raise. The actual
+    # ``.pptx`` should appear in filenames because monkeypatched
+    # ``render_pptx`` writes the placeholder bytes.
+    meta = update_slide(slide_id, request_data)
+    assert "pptx" in meta["filenames"]
+    assert meta["filenames"]["pptx"].endswith(".pptx")
 
 
 # ---------------------------------------------------------------------------
@@ -309,14 +354,18 @@ class TestUpdateSlideEndpoint:
             os.path.join(self.temp_dir, body["filenames"]["yaml"])
         )
 
-    def test_put_endpoint_rejects_legacy_pptx_token(self):
-        """PUT must reject the legacy pptx token once PPTX export is gone."""
+    def test_put_endpoint_accepts_pptx_token(self):
+        """PUT must now accept the pptx format token (opt-in)."""
         meta = self._seed_slide(
             {"search_name": "Stub", "title": "Stub", "artist": "Stub"},
             formats=["yaml"],
         )
 
         client = self._make_client()
+        # ``pptx`` is in valid_formats, so combining it with ``yaml`` must
+        # not 400 with an Invalid formats error. The actual Marp call is
+        # avoided here; assert that we make it to the saving step
+        # (which may fail at the render layer without a real Marp CLI).
         response = client.put(
             f"/api/saved_slide/{meta['id']}",
             json={
@@ -325,8 +374,30 @@ class TestUpdateSlideEndpoint:
             },
         )
 
+        # Either the request succeeds (with a real Marp CLI), or it fails
+        # for some other reason — but never with an Invalid formats error.
+        body = response.get_json() or {}
+        assert "Invalid formats" not in body.get("error", "")
+
+
+    def test_put_endpoint_rejects_unknown_format_tokens(self):
+        """Non-pptx, non-recognised tokens still 400."""
+        meta = self._seed_slide(
+            {"search_name": "BadFmt", "title": "BadFmt"},
+            formats=["yaml"],
+        )
+        client = self._make_client()
+        response = client.put(
+            f"/api/saved_slide/{meta['id']}",
+            json={
+                "song": _modified_song_payload(),
+                "formats": ["yaml", "bogus"],
+            },
+        )
+
         assert response.status_code == 400
         assert "Invalid formats" in response.get_json()["error"]
+
 
     def test_put_endpoint_regenerates_requested_formats(self, monkeypatch):
         """When formats=['yaml','marp','html'], all three files regenerate.
@@ -416,6 +487,44 @@ class TestUpdateSlideEndpoint:
         assert r2.status_code == 400
         assert "Song data is required" in r2.get_json()["error"]
 
+    def test_put_endpoint_generates_pptx_when_requested(self, monkeypatch):
+        """Happy path: PUT with ``formats=['yaml','pptx']`` materialises a
+        ``.pptx`` artefact on disk using ``render_pptx``."""
+        import subprocess
+        from pathlib import Path
+
+        def fake_run(cmd, **kwargs):
+            output_path = Path(cmd[cmd.index("-o") + 1])
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_bytes(b"PK\x03\x04fake pptx body")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        monkeypatch.setattr("src.utils.html_renderer.subprocess.run", fake_run)
+
+        meta = self._seed_slide(
+            {"search_name": "PPTXSave", "title": "PPTXSave"},
+            formats=["yaml"],
+        )
+
+        client = self._make_client()
+        response = client.put(
+            f"/api/saved_slide/{meta['id']}",
+            json={
+                "song": _modified_song_payload(),
+                "formats": ["yaml", "pptx"],
+            },
+        )
+
+        assert response.status_code == 200
+        body = response.get_json()
+        assert "pptx" in body["filenames"]
+        assert body["filenames"]["pptx"].endswith(".pptx")
+
+        pptx_path = os.path.join(self.temp_dir, body["filenames"]["pptx"])
+        assert os.path.exists(pptx_path)
+        with open(pptx_path, "rb") as f:
+            assert f.read() == b"PK\x03\x04fake pptx body"
+
     def test_put_endpoint_rejects_invalid_format_tokens(self):
         """Unknown format tokens → 400 with Invalid formats."""
         meta = self._seed_slide(
@@ -427,7 +536,7 @@ class TestUpdateSlideEndpoint:
             f"/api/saved_slide/{meta['id']}",
             json={
                 "song": _modified_song_payload(),
-                "formats": ["yaml", "bogus", "pptx"],
+                "formats": ["yaml", "bogus"],
             },
         )
 

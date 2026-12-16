@@ -1,12 +1,27 @@
 from flask import Blueprint, request, jsonify, send_file
+import io
 import logging
+import os
+import re
+import tempfile
 from pathlib import Path
 
+from src.agents.config import get_ai_status
+from src.agents.runtime import get_run as get_agent_run
+from src.agents.runtime import plan_run as plan_agent_run
+from src.agents.runtime import run_goal as run_agent_goal
 from src.utils.chordpro_parser import ChordPosition, ChordProLine, parse_chordpro
 from src.utils.compiler import CompilationError, compile_slides_html
 from src.utils.html_renderer import RenderError
-from src.utils.preview import SongValidationError, generate_preview, generate_regeneration
-from src.utils.search import search_song
+from src.utils.preview import (
+    SavedSlideNotFoundError,
+    SavedSlidePreviewError,
+    SongValidationError,
+    generate_preview,
+    generate_regeneration,
+    generate_saved_slide_preview,
+)
+from src.utils.search import search_song as _search_song
 from src.utils.song_validator import (
     OverflowWarning,
     ValidationResult,
@@ -15,6 +30,7 @@ from src.utils.song_validator import (
     validate_song,
 )
 from src.utils.slide_storage import (
+    VALID_FORMATS,
     clear_temp_files,
     delete_slide,
     get_slide,
@@ -52,7 +68,7 @@ def search_song():
     logger.info(f"Searching for song: '{song_name}' by '{artist_name}' in key '{target_key}'")
 
     # Search the registered chord/lyric sources.
-    result = search_song(song_name, artist_name, target_key=target_key if target_key else None)
+    result = _search_song(song_name, artist_name, target_key=target_key if target_key else None)
 
     if not result:
         return jsonify({'error': 'Song not found'}), 404
@@ -104,6 +120,12 @@ def api_health():
             'bytes': storage_bytes,
         },
     })
+
+@api_bp.route('/ai/status', methods=['GET'])
+def api_ai_status():
+    """Report whether optional AI assistance is available."""
+    return jsonify(get_ai_status())
+
 
 @api_bp.route('/generate_yaml', methods=['POST'])
 def api_generate_yaml():
@@ -177,10 +199,23 @@ def api_validate_song():
     overflow_warnings: list[OverflowWarning] = estimate_slide_overflow(song, style)
     licensing_warnings: list[str] = check_licensing(song)
 
+    # The write paths (regenerate, download, structured save) enforce the JSON
+    # schema. Include schema errors here too so Checks never says "no errors"
+    # while a later render would reject the same song.
+    from src.utils.yaml_api import song_yaml_to_dict, validate_song_yaml_dict
+
+    schema_result = validate_song_yaml_dict(song_yaml_to_dict(song))
+    errors = list(validation.errors)
+    for schema_error in schema_result.get('errors', []):
+        message = schema_error.get('message', 'Invalid value')
+        if message not in errors:
+            errors.append(message)
+    warnings = list(validation.warnings)
+
     return jsonify({
-        'is_valid': validation.is_valid,
-        'errors': validation.errors,
-        'warnings': validation.warnings,
+        'is_valid': validation.is_valid and not schema_result.get('errors'),
+        'errors': errors,
+        'warnings': warnings,
         'overflow': [
             {
                 'section_name': warning.section_name,
@@ -303,6 +338,94 @@ def api_regenerate_preview():
         logger.error(f"Full traceback:\n{traceback.format_exc()}")
         return jsonify({'error': 'Failed to regenerate preview'}), 500
 
+@api_bp.route('/download/<format>', methods=['POST'])
+def api_download_current_song(format):
+    """Render the current editor song as a downloadable HTML/Marp/PDF/PPTX file.
+
+    Request body:
+        song (dict): Current SongYAML payload from the editor.
+        style (str, optional): Slide style preset (default: ``practice``).
+    """
+    if format not in {'html', 'marp', 'pdf', 'pptx'}:
+        return jsonify({
+            'error': f'Unsupported download format: {format}',
+            'valid_formats': ['html', 'marp', 'pdf', 'pptx'],
+        }), 400
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({'error': 'A JSON object body is required'}), 400
+    song_payload = payload.get('song')
+    if not isinstance(song_payload, dict):
+        return jsonify({'error': 'song payload is required'}), 400
+    style = str(payload.get('style') or 'practice')
+
+    from dataclasses import asdict
+    from src.utils.marp_generator import generate_marp
+    from src.utils.preview import _options_from_payload, _song_from_payload
+    from src.utils.yaml_api import validate_song_yaml_dict
+
+    try:
+        song = _song_from_payload({'song': song_payload, 'style': style})
+        marp_options = _options_from_payload(payload.get('options'))
+    except (ValueError, TypeError, KeyError) as exc:
+        return jsonify({'error': str(exc)}), 400
+
+    validation = validate_song_yaml_dict(asdict(song))
+    if not validation['valid']:
+        return jsonify({'error': 'Invalid song YAML', 'validation': validation}), 400
+
+    try:
+        marp_markdown = generate_marp(song, style=style, options=marp_options)
+    except Exception as exc:
+        logger.error("Error generating Marp markdown for download: %s", exc)
+        return jsonify({'error': 'Failed to generate Marp markdown'}), 500
+
+    safe_title = re.sub(r'[\\/:*?"<>|]+', '-', song.title or 'song').strip(' .') or 'song'
+
+    if format == 'marp':
+        return send_file(
+            io.BytesIO(marp_markdown.encode('utf-8')),
+            as_attachment=True,
+            download_name=f'{safe_title}.md',
+            mimetype='text/markdown',
+        )
+
+    from src.utils.html_renderer import render_html, render_pdf, render_pptx
+
+    suffix = f'.{format}'
+    renderers = {
+        'html': render_html,
+        'pdf': render_pdf,
+        'pptx': render_pptx,
+    }
+    try:
+        with tempfile.TemporaryDirectory(prefix='band-deck-download-') as tmpdir:
+            output_path = os.path.join(tmpdir, f'download{suffix}')
+            renderers[format](marp_markdown, output_path=output_path)
+            file_bytes = Path(output_path).read_bytes()
+    except RenderError as exc:
+        logger.error("Error rendering %s download: %s", format, exc)
+        return jsonify({'error': str(exc)}), 500
+    except Exception as exc:
+        logger.error("Error creating %s download: %s", format, exc)
+        return jsonify({'error': f'Failed to generate {format.upper()} file'}), 500
+
+    mimetypes = {
+        'html': 'text/html',
+        'pdf': 'application/pdf',
+        'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    }
+    mimetype = mimetypes[format]
+
+    return send_file(
+        io.BytesIO(file_bytes),
+        as_attachment=True,
+        download_name=f'{safe_title}.{format}',
+        mimetype=mimetype,
+    )
+
+
 @api_bp.route('/save_slide', methods=['POST'])
 def api_save_slide():
     """
@@ -311,8 +434,11 @@ def api_save_slide():
     Request body:
         song_data: dict - Song data containing metadata and content
         formats: list[str] - Optional list of formats to generate
-                           ('yaml', 'marp', 'html', 'pdf')
+                           ('yaml', 'marp', 'html', 'pdf', 'pptx')
                            Defaults to ['yaml', 'marp', 'html']
+                           (``pptx`` is opt-in because it requires Marp
+                           CLI v3+; ``pdf`` is recognised but not
+                           generated server-side today.)
 
     Returns:
         Metadata dict with 'id', 'title', 'artist', 'key', 'filenames',
@@ -332,7 +458,7 @@ def api_save_slide():
     if formats is None:
         formats = ['yaml', 'marp', 'html']
 
-    valid_formats = {'yaml', 'marp', 'html', 'pdf'}
+    valid_formats = set(VALID_FORMATS)
     if not isinstance(formats, list):
         return jsonify({'error': 'formats must be a list'}), 400
 
@@ -340,7 +466,7 @@ def api_save_slide():
     if invalid_formats:
         return jsonify({
             'error': f'Invalid formats: {invalid_formats}',
-            'valid_formats': list(valid_formats)
+            'valid_formats': sorted(valid_formats)
         }), 400
 
     try:
@@ -365,15 +491,46 @@ def api_list_slides():
 def api_legacy_unversioned_download(slide_id):
     """Stub for the legacy unversioned ``/api/saved_slide/<id>`` download endpoint.
 
-    The endpoint used to default to PowerPoint; PowerPoint export is now
-    retired, so the stub returns 404 with an explanatory message pointing
-    callers to the per-format download route.
+    The endpoint used to default to PowerPoint; the live behaviour now
+    returns 404 with an explanatory message pointing callers to the
+    per-format download route. Markdown export is included as a sixth
+    ``available_formats`` entry alongside the recently re-introduced
+    ``pptx`` token so callers can pick the right path on the first try.
     """
+    # ``available_formats`` advertises every legal download token so
+    # the listener can pick a working URL on the first try; the
+    # per-format route still 404s for slides that didn't materialise a
+    # given format (e.g. ``pptx`` until the first PUT shells out to
+    # ``marp --pptx``).
     return jsonify({
         'error': 'unversioned download endpoint removed; '
                  'use /api/saved_slide/<id>/download/<format>',
-        'available_formats': ['html', 'marp', 'yaml', 'pdf'],
+        'available_formats': sorted(VALID_FORMATS),
     }), 404
+
+
+@api_bp.route('/saved_slide/<slide_id>/preview', methods=['GET'])
+def api_preview_saved_slide(slide_id):
+    """Return rendered HTML preview data for a saved slide.
+
+    Uses the stored HTML artefact when present. Slides saved without HTML are
+    rendered on the fly from their stored YAML or Marp markdown.
+    """
+    try:
+        return jsonify(generate_saved_slide_preview(slide_id))
+    except SavedSlideNotFoundError:
+        return jsonify({'error': 'Slide not found'}), 404
+    except SavedSlidePreviewError as exc:
+        return jsonify({
+            'error': str(exc),
+            'available_formats': exc.available_formats,
+        }), 404
+    except RenderError as exc:
+        logger.error("Error rendering saved slide preview: %s", exc)
+        return jsonify({'error': 'Failed to render saved slide preview'}), 500
+    except Exception as exc:
+        logger.error("Error generating saved slide preview: %s", exc)
+        return jsonify({'error': 'Failed to generate saved slide preview'}), 500
 
 
 @api_bp.route('/saved_slide/<slide_id>/download/<format>', methods=['GET'])
@@ -381,13 +538,16 @@ def api_download_slide_format(slide_id, format):
     """
     Download a saved slide in a specific format.
 
-    Supported formats: html, marp, yaml, pdf
+    Supported formats: html, marp, yaml, pdf, pptx. ``pptx`` requires
+    the slide to have been saved with ``pptx`` in its ``formats`` list
+    (opt-in, requires Marp CLI v3+); otherwise the route returns 404
+    with the actually-available formats listed.
     """
-    valid_formats = {'html', 'marp', 'yaml', 'pdf'}
+    valid_formats = set(VALID_FORMATS)
     if format not in valid_formats:
         return jsonify({
             'error': f'Invalid format: {format}',
-            'valid_formats': list(valid_formats)
+            'valid_formats': sorted(valid_formats)
         }), 400
 
     meta = get_slide(slide_id)
@@ -407,6 +567,7 @@ def api_download_slide_format(slide_id, format):
         'marp': 'text/markdown',
         'yaml': 'text/yaml',
         'pdf': 'application/pdf',
+        'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     }
 
     extensions = {
@@ -414,6 +575,7 @@ def api_download_slide_format(slide_id, format):
         'marp': 'marp.md',
         'yaml': 'yaml',
         'pdf': 'pdf',
+        'pptx': 'pptx',
     }
 
     mime_type = mime_types.get(format, 'application/octet-stream')
@@ -531,3 +693,38 @@ def api_clear_temp_files():
         return jsonify({'success': True, 'message': 'Temporary files cleared.'})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
+@api_bp.route('/agent/plan', methods=['POST'])
+def api_agent_plan():
+    """Build a deterministic plan for one agent goal and store the run record."""
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({'error': 'A JSON object body is required'}), 400
+    try:
+        return jsonify(plan_agent_run(payload))
+    except Exception as e:
+        logger.error(f"Error creating agent plan: {str(e)}", exc_info=True)
+        return jsonify({'error': 'Failed to create agent plan'}), 500
+
+
+@api_bp.route('/agent/runs', methods=['POST'])
+def api_agent_run():
+    """Plan and run one G1 goal with deterministic skills (AI off)."""
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({'error': 'A JSON object body is required'}), 400
+    try:
+        return jsonify(run_agent_goal(payload))
+    except Exception as e:
+        logger.error(f"Error running agent goal: {str(e)}", exc_info=True)
+        return jsonify({'error': 'Failed to run agent goal'}), 500
+
+
+@api_bp.route('/agent/runs/<run_id>', methods=['GET'])
+def api_agent_run_status(run_id):
+    """Return a stored agent run record by id."""
+    record = get_agent_run(run_id)
+    if record is None:
+        return jsonify({'error': 'Run not found'}), 404
+    return jsonify(record)

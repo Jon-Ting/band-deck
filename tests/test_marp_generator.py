@@ -1,5 +1,7 @@
 """Tests for generating Marp markdown from structured song YAML."""
 
+import re
+
 import pytest
 
 from src.utils.chordpro_parser import ChordPosition, ChordProLine
@@ -59,7 +61,7 @@ def test_generate_marp_includes_frontmatter_css_and_title_slide_metadata():
     assert ".chord" in result
     assert ".lyric" in result
     assert ".meta" in result
-    assert ".song-map" in result
+    assert ".slide-sidebar" in result
     assert ".current" in result
     assert ".cue-box" in result
     assert "# Example Song" in result
@@ -78,7 +80,7 @@ def test_generate_marp_includes_frontmatter_css_and_title_slide_metadata():
 def test_generate_marp_creates_section_slides_with_aligned_chords_and_cues():
     result = generate_marp(make_song())
 
-    assert result.count("\n---\n##") == 3
+    assert result.count("\n\n---\n\n##") == 3
     assert "## Verse 1" in result
     assert "## Chorus" in result
     assert '<div class="chord-row"><span class="chord">D</span></div>' in result
@@ -93,11 +95,16 @@ def test_generate_marp_creates_section_slides_with_aligned_chords_and_cues():
         '<div class="lyric-row"><span class="lyric">Lift the placeholder hook</span></div>'
         in result
     )
-    assert '<span class="current">Verse 1</span> &rarr; Chorus &rarr; Verse 1' in result
-    assert 'Verse 1 &rarr; <span class="current">Chorus</span> &rarr; Verse 1' in result
-    assert "Next: Chorus" in result
-    assert "Next: Verse 1" in result
-    assert "Next: End" in result
+    assert (
+        '<div class="navigation-strip"><span class="current">Verse 1</span>'
+        "<span>Chorus</span><span>Verse 1</span></div>"
+    ) in result
+    assert (
+        '<div class="navigation-strip"><span>Verse 1</span>'
+        '<span class="current">Chorus</span><span>Verse 1</span></div>'
+    ) in result
+    assert "&rarr;" not in result
+    assert "Next:" not in result
     assert "Keep the first pass restrained" in result
 
 
@@ -137,20 +144,12 @@ class TestTitleSlideStructure:
 
         assert "Copyright 2026 Example Publisher" not in result
 
-    def test_title_slide_contains_song_map_by_default(self):
+    def test_title_slide_has_no_song_map(self):
         song = make_song()
         result = generate_marp(song)
 
-        assert "Song map:" in result
-        assert "Verse 1" in result
-        assert "Chorus" in result
-
-    def test_title_slide_hides_song_map_when_disabled(self):
-        song = make_song()
-        options = MarpOptions(show_song_map=False)
-        result = generate_marp(song, options=options)
-
         assert "Song map:" not in result
+        assert "&rarr;" not in result
 
     def test_title_slide_hides_metadata_when_disabled(self):
         song = make_song()
@@ -260,36 +259,39 @@ class TestSectionSlideStructure:
         after_css = result.split("</style>")[1]
         assert '<div class="meta">' not in after_css
 
-    def test_section_slide_contains_song_map_with_current_highlight(self):
+    def test_section_slide_contains_navigation_strip_with_current_highlight(self):
         song = make_song()
         result = generate_marp(song)
 
         # First section (Verse 1) should be highlighted
         assert (
-            '<span class="current">Verse 1</span> &rarr; Chorus &rarr; Verse 1'
-            in result
-        )
+            '<div class="navigation-strip"><span class="current">Verse 1</span>'
+            "<span>Chorus</span><span>Verse 1</span></div>"
+        ) in result
         # Second section (Chorus) should be highlighted
         assert (
-            'Verse 1 &rarr; <span class="current">Chorus</span> &rarr; Verse 1'
-            in result
-        )
+            '<div class="navigation-strip"><span>Verse 1</span>'
+            '<span class="current">Chorus</span><span>Verse 1</span></div>'
+        ) in result
 
-    def test_section_slide_hides_song_map_when_disabled(self):
-        song = make_song()
-        options = MarpOptions(show_song_map=False)
-        result = generate_marp(song, options=options)
-
-        assert '<span class="current">' not in result
-        assert "&rarr;" not in result
-
-    def test_section_slide_shows_next_section_cue(self):
+    def test_section_slide_has_no_song_map_or_next_cue(self):
         song = make_song()
         result = generate_marp(song)
 
-        assert "Next: Chorus" in result
-        assert "Next: Verse 1" in result
-        assert "Next: End" in result
+        after_css = result.split("</style>")[1]
+        assert "Song map:" not in after_css
+        assert "&rarr;" not in after_css
+        assert "Next:" not in after_css
+
+    def test_section_slide_places_practice_notes_in_right_sidebar(self):
+        song = make_song()
+        song.practice_notes = {"Verse 1": ["Soft dynamics"]}
+        result = generate_marp(song)
+
+        verse_slide = result.split("## Verse 1")[1].split("## Chorus")[0]
+        assert '<div class="slide-sidebar">' in verse_slide
+        sidebar_html = verse_slide.split('<div class="slide-sidebar">')[1]
+        assert "Soft dynamics" in sidebar_html
 
     def test_section_slide_shows_section_notes_when_present(self):
         song = make_song()
@@ -303,6 +305,25 @@ class TestSectionSlideStructure:
         result = generate_marp(song)
 
         assert "Soft dynamics" in result
+        # Plain section keys still apply to every repeat.
+        assert result.count("Soft dynamics") == 2
+
+    def test_repeated_section_slides_can_target_notes_per_occurrence(self):
+        song = make_song()
+        song.practice_notes = {
+            "Verse 1 (repeat 1)": ["First pass cue"],
+            "Verse 1 (repeat 2)": ["Second pass cue"],
+        }
+
+        result = generate_marp(song)
+        chunks = result.split("\n\n---\n\n")
+        verse_chunks = [chunk for chunk in chunks if "## Verse 1" in chunk]
+
+        assert len(verse_chunks) == 2
+        assert "First pass cue" in verse_chunks[0]
+        assert "Second pass cue" not in verse_chunks[0]
+        assert "Second pass cue" in verse_chunks[1]
+        assert "First pass cue" not in verse_chunks[1]
 
     def test_section_slide_hides_notes_when_practice_notes_disabled(self):
         song = make_song()
@@ -311,13 +332,50 @@ class TestSectionSlideStructure:
 
         assert "Keep the first pass restrained" not in result
 
-    def test_section_slide_shows_end_for_last_section(self):
+    def test_blank_line_splits_section_into_multiple_slides_with_targeted_notes(self):
         song = make_song()
-        song.arrangement = ["Chorus"]
+        song.sections["Verse 1"].lines = [
+            ChordProLine(text="First part lyric", chords=[ChordPosition("D", 0)]),
+            ChordProLine(text="", chords=[]),
+            ChordProLine(text="", chords=[]),
+            ChordProLine(text="Second part lyric", chords=[ChordPosition("G", 0)]),
+        ]
+        song.practice_notes = {
+            "Verse 1": ["Note for slide one"],
+            "Verse 1 (slide 2)": ["Note for slide two"],
+        }
+
         result = generate_marp(song)
 
-        assert "Next: End" in result
-        assert "Next: Chorus" not in result
+        assert "## Verse 1 (1 of 2)" in result
+        assert "## Verse 1 (2 of 2)" in result
+        assert "First part lyric" in result
+        assert "Second part lyric" in result
+        assert "Next:" not in result
+
+        first_slide = result.split("## Verse 1 (1 of 2)")[1].split(
+            "## Verse 1 (2 of 2)"
+        )[0]
+        second_slide = result.split("## Verse 1 (2 of 2)")[1].split(
+            "## Chorus"
+        )[0]
+
+        assert "First part lyric" in first_slide
+        assert "Second part lyric" not in first_slide
+        assert "Note for slide one" in first_slide
+        assert "Note for slide two" not in first_slide
+        assert first_slide.index("First part lyric") < first_slide.index(
+            "Note for slide one"
+        )
+        assert 'class="cue-box slide-notes"' in first_slide
+
+        assert "Second part lyric" in second_slide
+        assert "First part lyric" not in second_slide
+        assert "Note for slide two" in second_slide
+        assert "Note for slide one" not in second_slide
+        assert second_slide.index("Second part lyric") < second_slide.index(
+            "Note for slide two"
+        )
 
     def test_section_slide_escapes_html_in_lyrics(self):
         song = make_song()
@@ -363,7 +421,7 @@ class TestCssInclusion:
             ".chord",
             ".lyric",
             ".meta",
-            ".song-map",
+            ".slide-sidebar",
             ".current",
             ".cue-box",
             ".line",
@@ -371,6 +429,28 @@ class TestCssInclusion:
         ]
         for cls in required_classes:
             assert cls in css_block, f"Missing CSS class: {cls}"
+
+    def test_css_uses_designed_slide_background(self):
+        result = generate_marp(make_song())
+        css_block = result[result.index("<style>") : result.index("</style>")]
+        section_block = css_block.split("section {", 1)[1].split("}", 1)[0]
+        motif_block = css_block.split("section::before {", 1)[1].split("}", 1)[0]
+
+        assert "background-color: #faf7f1" in section_block
+        assert "linear-gradient(90deg" in section_block
+        assert "radial-gradient(" in section_block
+        assert "print-color-adjust: exact" in section_block
+        assert "repeating-radial-gradient(" in motif_block
+        assert re.search(r"right:\s*0;", motif_block)
+        assert re.search(r"bottom:\s*0;", motif_block)
+        assert "right: -" not in motif_block
+        assert "bottom: -" not in motif_block
+        # Slide content must paint above the decorative corner layer.
+        assert re.search(r"section > \*\s*\{[^}]*z-index:\s*1;", css_block)
+        # Keep small chord text and pagination readable on the warm washes.
+        assert re.search(r"\.chord\s*\{[^}]*color:\s*#9a3412", css_block)
+        assert re.search(r"\.chord \.bass\s*\{[^}]*color:\s*#4b5563", css_block)
+        assert re.search(r"section::after\s*\{[^}]*color:\s*#3730a3", css_block)
 
     def test_css_uses_default_font_size(self):
         result = generate_marp(make_song())

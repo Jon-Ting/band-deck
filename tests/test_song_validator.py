@@ -462,6 +462,36 @@ class TestEstimateSlideOverflow:
         assert len(warnings) == 1
         assert expected_fragment.lower() in warnings[0].suggestion.lower()
 
+    def test_split_slide_overflow_is_checked_per_slide(self):
+        lines = [_line(f"Line {i}", ("G", 0)) for i in range(14)]
+        lines.insert(7, ChordProLine(text="", chords=[]))
+        song = _song(
+            sections={"Verse 1": _section("Verse 1", "verse", lines=lines)},
+            arrangement=["Verse 1"],
+        )
+
+        warnings = estimate_slide_overflow(song, "practice")
+
+        assert warnings == []
+
+    def test_split_slide_notes_count_towards_that_slide_only(self):
+        lines = [_line(f"Line {i}", ("G", 0)) for i in range(14)]
+        lines.insert(7, ChordProLine(text="", chords=[]))
+        song = _song(
+            sections={"Verse 1": _section("Verse 1", "verse", lines=lines)},
+            arrangement=["Verse 1"],
+        )
+        song.practice_notes = {
+            "Verse 1 (slide 2)": [f"Note {i}" for i in range(6)]
+        }
+
+        warnings = estimate_slide_overflow(song, "practice")
+
+        assert len(warnings) == 1
+        assert warnings[0].section_name == "Verse 1 (2 of 2)"
+        assert warnings[0].estimated_lines == 13
+        assert warnings[0].max_lines == 12
+
     def test_overflow_warning_dataclass_fields(self):
         lines = [_line(f"Line {i}", ("G", 0)) for i in range(20)]
         song = _song(

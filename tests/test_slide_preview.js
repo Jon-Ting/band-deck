@@ -106,7 +106,17 @@ class FakeDocument {
   constructor() {
     this.elementsById = {};
     this.fullscreenElement = null;
+    this.eventListeners = {};
     this.body = new FakeElement('body', this);
+  }
+
+  addEventListener(type, callback) {
+    this.eventListeners[type] = this.eventListeners[type] || [];
+    this.eventListeners[type].push(callback);
+  }
+
+  dispatchEvent(event) {
+    (this.eventListeners[event.type] || []).forEach((callback) => callback(event));
   }
 
   createElement(tagName) {
@@ -225,18 +235,32 @@ test('_applySlideVisibility mirrors Marp bespoke-marp-active class on the active
   assert.equal(slides[2].classList.contains('bespoke-marp-active'), true);
 });
 
-test('presenter and fullscreen toggles expose mode state', async () => {
+test('Marp v4 nested svg and section: only the outer svg wrappers are toggled', () => {
+  const { preview } = makePreview();
+  const svgSlides = [new FakeElement('svg', preview.document), new FakeElement('svg', preview.document)];
+  const innerSections = [new FakeElement('section', preview.document), new FakeElement('section', preview.document)];
+  preview.loadHtml('<svg data-marpit-svg=""><section>A</section></svg><svg data-marpit-svg=""><section>B</section></svg>', { slideCount: 2 });
+  preview.iframe.contentDocument = {
+    querySelectorAll: (selector) => {
+      if (selector === 'svg[data-marpit-svg]') { return svgSlides; }
+      if (selector === 'section') { return innerSections; }
+      return [];
+    },
+  };
+  preview.iframe.onload();
+
+  assert.equal(svgSlides[0].style.display, '');
+  assert.equal(svgSlides[1].style.display, 'none');
+  assert.equal(innerSections[0].style.display, undefined);
+  assert.equal(innerSections[1].style.display, undefined);
+  assert.equal(preview.totalSlides, 2);
+});
+
+test('fullscreen toggle exposes mode state', async () => {
   const { fakeDocument, container, preview } = makePreview();
 
   preview.loadHtml('<section>One</section>', { slideCount: 1 });
   attachSlideDocument(preview, 1);
-
-  preview.togglePresenterMode();
-
-  assert.equal(preview.presenterMode, true);
-  assert.equal(preview.root.classList.contains('is-presenter-mode'), true);
-  assert.equal(preview.presenterButton.getAttribute('aria-pressed'), 'true');
-  assert.equal(preview.iframe.contentDocument.body.classList.contains('band-deck-presenter-mode'), true);
 
   await preview.toggleFullscreen();
 
@@ -250,4 +274,65 @@ test('presenter and fullscreen toggles expose mode state', async () => {
   assert.equal(preview.fullscreenMode, false);
   assert.equal(fakeDocument.fullscreenElement, null);
   assert.equal(preview.root.classList.contains('is-fullscreen'), false);
+});
+
+test('iframe load hides the built-in Marp toolbar and owns navigation keys', () => {
+  const { preview } = makePreview();
+  const slides = [new FakeElement('svg', preview.document), new FakeElement('svg', preview.document)];
+  const head = new FakeElement('head', preview.document);
+  const keyHandlers = [];
+
+  preview.loadHtml(
+    '<svg data-marpit-svg=""><section>A</section></svg><svg data-marpit-svg=""><section>B</section></svg>',
+    { slideCount: 2 },
+  );
+  preview.iframe.contentDocument = {
+    body: new FakeElement('body', preview.document),
+    head,
+    createElement: (tagName) => new FakeElement(tagName, preview.document),
+    getElementById: () => null,
+    querySelectorAll: () => slides,
+    addEventListener: (type, callback, capture) => {
+      if (type === 'keydown') { keyHandlers.push({ callback, capture }); }
+    },
+  };
+  preview.iframe.onload();
+
+  const injected = head.children.find((child) => child.id === 'band-deck-preview-style');
+  assert.ok(injected);
+  assert.equal(injected.textContent.includes('.bespoke-marp-osc'), true);
+  assert.equal(injected.textContent.includes('display: none'), true);
+  assert.equal(keyHandlers.length, 1);
+  assert.equal(keyHandlers[0].capture, true);
+
+  let stopped = false;
+  let prevented = false;
+  keyHandlers[0].callback({
+    key: 'ArrowRight',
+    target: { tagName: 'DIV' },
+    preventDefault: () => { prevented = true; },
+    stopPropagation: () => {},
+    stopImmediatePropagation: () => { stopped = true; },
+  });
+
+  assert.equal(stopped, true);
+  assert.equal(prevented, true);
+  assert.equal(preview.currentSlide, 1);
+  assert.equal(preview.statusLabel.textContent, '2 / 2');
+});
+
+test('fullscreen state resets when the browser leaves fullscreen on Escape', async () => {
+  const { fakeDocument, preview } = makePreview();
+
+  await preview.toggleFullscreen();
+  assert.equal(preview.fullscreenMode, true);
+  assert.equal(preview.root.classList.contains('is-fullscreen'), true);
+
+  fakeDocument.fullscreenElement = null;
+  fakeDocument.dispatchEvent(new FakeEvent('fullscreenchange'));
+
+  assert.equal(preview.fullscreenMode, false);
+  assert.equal(preview.root.classList.contains('is-fullscreen'), false);
+  assert.equal(preview.fullscreenButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(preview.fullscreenButton.textContent, 'Fullscreen');
 });

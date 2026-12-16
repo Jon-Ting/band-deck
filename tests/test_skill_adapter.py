@@ -1,0 +1,172 @@
+"""Tests for the app SongYAML <-> canonical skill-package adapter."""
+
+from pathlib import Path
+import sys
+
+import yaml
+from jsonschema import Draft202012Validator
+
+from src.utils.chordpro_parser import ChordPosition, ChordProLine, parse_chordpro
+from src.utils.skill_adapter import canonical_from_song, song_from_canonical
+from src.utils.yaml_models import SongSection, SongYAML
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILL_DIR = ROOT / "band-deck-slide-generator"
+SKILL_SCRIPTS = SKILL_DIR / "scripts"
+
+
+def _song_fixture() -> SongYAML:
+    return SongYAML(
+        title="Amazing Grace",
+        authors=["John Newton"],
+        license_number="12345",
+        copyright="© 2024 Example Publisher",
+        original_key="G",
+        target_key="A",
+        bpm=72,
+        time_signature="3/4",
+        capo="2",
+        sections={
+            "Verse 1": SongSection(
+                name="Verse 1",
+                type="verse",
+                lines=[
+                    ChordProLine(
+                        text="Amazing grace   ",
+                        chords=[
+                            ChordPosition("G", 0),
+                            ChordPosition("D/F#", 8),
+                        ],
+                    ),
+                    ChordProLine(text="How sweet the sound", chords=[]),
+                ],
+                notes=["Start soft"],
+            ),
+            "Chorus": SongSection(
+                name="Chorus",
+                type="chorus",
+                lines=[
+                    ChordProLine(
+                        text="Praise God",
+                        chords=[
+                            ChordPosition("C", 0),
+                            ChordPosition("G", 6),
+                        ],
+                    )
+                ],
+                repeat=2,
+            ),
+            "Outro": SongSection(
+                name="Outro",
+                type="outro",
+                lines=[
+                    ChordProLine(
+                        text="   ",
+                        chords=[ChordPosition("G", 0)],
+                    )
+                ],
+            ),
+        },
+        arrangement=["Verse 1", "Chorus", "Chorus", "Outro"],
+        practice_notes={"general": ["Keep steady"], "Chorus": ["Watch the hold"]},
+        source_urls=["https://example.test/amazing-grace"],
+    )
+
+
+def _schema_errors(canonical: dict) -> list:
+    schema = yaml.safe_load(
+        (SKILL_DIR / "schema/song-deck.schema.yaml").read_text(encoding="utf-8")
+    )
+    return list(Draft202012Validator(schema).iter_errors(canonical))
+
+
+def test_chordpro_line_to_chordpro_text_preserves_whitespace_and_round_trips():
+    line = ChordProLine(
+        text="Amazing grace   ",
+        chords=[ChordPosition("G", 0), ChordPosition("D/F#", 8)],
+    )
+
+    text = line.to_chordpro_text()
+
+    assert text == "[G]Amazing [D/F#]grace   "
+    reparsed = parse_chordpro(text)
+    assert reparsed == line
+
+
+def test_canonical_from_song_matches_schema_and_skill_package_contract():
+    canonical = canonical_from_song(
+        _song_fixture(),
+        request={"song": "Amazing Grace", "key": "A", "style": "practice"},
+    )
+
+    assert _schema_errors(canonical) == []
+    assert canonical["metadata"]["target_key"] == "A"
+    assert canonical["metadata"]["original_key"] == "G"
+    assert canonical["normalised_chordpro"]["sections"]["Verse 1"]["lines"][0][
+        "chordpro"
+    ] == "[G]Amazing [D/F#]grace   "
+    assert canonical["normalised_chordpro"]["sections"]["Outro"]["app_type"] == "outro"
+
+    sys.path.insert(0, str(SKILL_SCRIPTS))
+    try:
+        from band_deck_helpers import generate_practice_marp, semantic_errors
+    finally:
+        sys.path.remove(str(SKILL_SCRIPTS))
+
+    assert semantic_errors(canonical) == []
+    marp = generate_practice_marp(canonical)
+    assert "# Amazing Grace" in marp
+    assert "## Verse 1" in marp
+    assert "Amazing" in marp
+
+
+def test_song_from_canonical_round_trips_all_fields_and_whitespace():
+    original = _song_fixture()
+    canonical = canonical_from_song(
+        original,
+        request={"song": "Amazing Grace", "key": "A", "style": "practice"},
+    )
+
+    decoded = song_from_canonical(canonical)
+
+    assert decoded == original
+    assert decoded.sections["Verse 1"].lines[0].text == "Amazing grace   "
+    assert decoded.arrangement == ["Verse 1", "Chorus", "Chorus", "Outro"]
+    assert decoded.practice_notes == {
+        "general": ["Keep steady"],
+        "Chorus": ["Watch the hold"],
+    }
+    assert decoded.source_urls == ["https://example.test/amazing-grace"]
+
+
+def test_canonical_injects_defaults_for_missing_metadata():
+    minimal = SongYAML(
+        title="Simple Song",
+        authors=["Unknown"],
+        original_key=None,
+        target_key="C",
+        sections={
+            "Verse": SongSection(
+                name="Verse",
+                type="verse",
+                lines=[ChordProLine(text="Hello", chords=[])],
+            )
+        },
+        arrangement=["Verse"],
+    )
+
+    canonical = canonical_from_song(minimal)
+
+    assert _schema_errors(canonical) == []
+    metadata = canonical["metadata"]
+    assert metadata["license_number"] == "unknown"
+    assert metadata["copyright"] == "requires review"
+    assert metadata["original_key"] == "unknown"
+    assert metadata["capo"] == "none"
+    assert canonical["sources"]["metadata"]
+    assert canonical["sources"]["lyrics_chords"]
+    assert canonical["sources"]["arrangement"]
+
+    decoded = song_from_canonical(canonical)
+    assert decoded == minimal

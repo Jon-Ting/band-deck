@@ -10,10 +10,26 @@ import logging
 SLIDES_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "saved_slides"
 SLIDES_DIR.mkdir(parents=True, exist_ok=True)
 
+# Single source of truth for save/download format tokens. ``pptx`` and
+# ``pdf`` are opt-in (rendered via Marp CLI; PPTX additionally needs
+# Marp Core v3+). Routed through here so api.py and slide_storage.py
+# agree on the contract and a new token only has to be added once.
+VALID_FORMATS = frozenset({"yaml", "marp", "html", "pdf", "pptx"})
+
 
 def _slide_path(slide_id: str, format: str = "html") -> str:
     """Get the path for a slide file in a specific format."""
-    extensions = {"yaml": ".yaml", "marp": ".marp.md", "html": ".html"}
+    # ``pptx`` is opt-in (requires Marp CLI v3+); ``pdf`` is recognised
+    # but not generated server-side. Listed explicitly here so callers can
+    # reason about the on-disk layout without having to read the renderer
+    # implementation.
+    extensions = {
+        "yaml": ".yaml",
+        "marp": ".marp.md",
+        "html": ".html",
+        "pptx": ".pptx",
+        "pdf": ".pdf",
+    }
     ext = extensions.get(format, f".{format}")
     return os.path.join(SLIDES_DIR, f"{slide_id}{ext}")
 
@@ -65,24 +81,89 @@ def save_slide(song_data: dict, formats: List[str] | None = None) -> dict:
     # Build filenames dict for requested formats
     filenames = {}
 
-    # Generate files in requested formats
-    if "yaml" in formats:
-        yaml_path = _slide_path(slide_id, "yaml")
-        with open(yaml_path, "w", encoding="utf-8") as f:
-            f.write("# YAML generation not yet implemented for raw song_data payloads\n")
-        filenames["yaml"] = os.path.basename(yaml_path)
+    # Structured SongYAML payloads (from the editor) get real artefacts.
+    # Legacy raw search payloads without sections keep placeholder files.
+    structured_song = None
+    if isinstance(song_data.get("sections"), dict) and song_data.get("sections"):
+        from dataclasses import asdict
+        from src.utils.preview import _options_from_payload, _song_from_payload
+        from src.utils.marp_generator import generate_marp
 
-    if "marp" in formats:
-        marp_path = _slide_path(slide_id, "marp")
-        with open(marp_path, "w", encoding="utf-8") as f:
-            f.write("# Marp generation not yet implemented for raw song_data payloads\n")
-        filenames["marp"] = os.path.basename(marp_path)
+        try:
+            structured_song = _song_from_payload({"song": song_data})
+            marp_options = _options_from_payload(
+                song_data.get("display_options") or song_data.get("options")
+            )
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ValueError(f"Invalid song data: {exc}") from exc
 
-    if "html" in formats:
-        html_path = _slide_path(slide_id, "html")
-        with open(html_path, "w", encoding="utf-8") as f:
-            f.write("<html><body>HTML generation not yet implemented for raw song_data payloads</body></html>\n")
-        filenames["html"] = os.path.basename(html_path)
+        style = str(song_data.get("style") or "practice")
+        marp_markdown = generate_marp(structured_song, style=style, options=marp_options)
+
+        if "yaml" in formats:
+            yaml_path = _slide_path(slide_id, "yaml")
+            with open(yaml_path, "w", encoding="utf-8") as f:
+                yaml.safe_dump(
+                    asdict(structured_song),
+                    f,
+                    default_flow_style=False,
+                    allow_unicode=True,
+                    sort_keys=False,
+                )
+            filenames["yaml"] = os.path.basename(yaml_path)
+
+        if "marp" in formats:
+            marp_path = _slide_path(slide_id, "marp")
+            with open(marp_path, "w", encoding="utf-8") as f:
+                f.write(marp_markdown)
+            filenames["marp"] = os.path.basename(marp_path)
+
+        if "html" in formats:
+            from src.utils.html_renderer import render_html
+            from src.utils.marp_generator import _escape
+
+            html_path = _slide_path(slide_id, "html")
+            try:
+                render_html(marp_markdown, output_path=html_path, timeout=30)
+            except Exception as exc:
+                logging.getLogger(__name__).warning(
+                    "Marp CLI rendering failed while saving slide %s: %s",
+                    slide_id,
+                    exc,
+                )
+                with open(html_path, "w", encoding="utf-8") as f:
+                    f.write(
+                        f"<html><body><h1>{_escape(structured_song.title)}</h1>"
+                        f"<p>Rendering failed: {_escape(str(exc))}</p></body></html>\n"
+                    )
+            filenames["html"] = os.path.basename(html_path)
+    else:
+        if "yaml" in formats:
+            yaml_path = _slide_path(slide_id, "yaml")
+            with open(yaml_path, "w", encoding="utf-8") as f:
+                f.write("# YAML generation not yet implemented for raw song_data payloads\n")
+            filenames["yaml"] = os.path.basename(yaml_path)
+
+        if "marp" in formats:
+            marp_path = _slide_path(slide_id, "marp")
+            with open(marp_path, "w", encoding="utf-8") as f:
+                f.write("# Marp generation not yet implemented for raw song_data payloads\n")
+            filenames["marp"] = os.path.basename(marp_path)
+
+        if "html" in formats:
+            html_path = _slide_path(slide_id, "html")
+            with open(html_path, "w", encoding="utf-8") as f:
+                f.write("<html><body>HTML generation not yet implemented for raw song_data payloads</body></html>\n")
+            filenames["html"] = os.path.basename(html_path)
+
+    # ``pptx`` is accepted as a format token (so callers passing it
+    # don't see a 400 Invalid formats) but deliberately NOT materialised
+    # by ``save_slide``. Writing a non-PowerPoint file with a ``.pptx``
+    # extension would surface as a download that PowerPoint refuses to
+    # open. Instead, ``pptx`` only enters ``filenames`` once a slide is
+    # PUT (which runs the full Marp-CLI render). The format ``pdf``
+    # follows the same pattern — recognised, never generated in this
+    # path.
 
     # Use the user-inputted song name (search_name) as the title if present
     meta = {
@@ -190,8 +271,9 @@ def update_slide(slide_id: str, request_data: dict) -> dict:
         if not formats:
             formats = ["yaml", "marp", "html"]  # Fallback to full supported set
 
-    # Validate formats parameter
-    valid_formats = {"yaml", "marp", "html", "pdf"}
+    # Validate formats parameter. ``pptx`` is opt-in alongside ``pdf``
+    # because both require Marp CLI to shell out a second pass.
+    valid_formats = set(VALID_FORMATS)
     if not isinstance(formats, list):
         raise ValueError("formats must be a list")
 
@@ -199,10 +281,10 @@ def update_slide(slide_id: str, request_data: dict) -> dict:
     if invalid_formats:
         raise ValueError(f"Invalid formats: {invalid_formats}")
 
-    # Reconstruct SongYAML from dict for YAML/Marp/HTML generation
+    # Reconstruct SongYAML from dict for YAML/Marp/HTML/PPTX generation
     from src.utils.preview import _song_from_payload
     from src.utils.marp_generator import generate_marp, MarpOptions
-    from src.utils.html_renderer import render_html
+    from src.utils.html_renderer import render_html, render_pptx
     from dataclasses import asdict
 
     try:
@@ -250,6 +332,30 @@ def update_slide(slide_id: str, request_data: dict) -> dict:
             with open(html_path, "w", encoding="utf-8") as f:
                 f.write(f"<html><body><h1>Rendering Failed</h1><p>{e}</p></body></html>\n")
             filenames["html"] = os.path.basename(html_path)
+
+    if "pptx" in formats:
+        # PPTX is opt-in: requires Marp CLI v3+. We hold the same Marp
+        # markdown as the HTML branch so deck layout stays consistent
+        # across both formats; only the renderer flag differs. The
+        # ``generate_marp`` call is in-process marp-template assembly
+        # (not shelling out to Marp CLI), so repeating it across branches
+        # is cheap and keeps each branch self-contained.
+        options = MarpOptions()
+        marp_markdown = generate_marp(song, style="practice", options=options)
+        pptx_path = _slide_path(slide_id, "pptx")
+        try:
+            render_pptx(marp_markdown, output_path=pptx_path, timeout=30)
+            filenames["pptx"] = os.path.basename(pptx_path)
+            logger.info(f"Regenerated PPTX for slide {slide_id}")
+        except Exception as e:
+            # Unlike HTML, leaving a corrupted/invalid PPTX on disk would
+            # cause PowerPoint render errors downstream. We log and
+            # silently skip the format so callers don't see a misleading
+            # ``.pptx`` filename pointing at an unopenable file.
+            logger.warning(
+                f"PPTX regeneration failed for slide {slide_id}; "
+                f"omitting format from filenames: {e}"
+            )
 
     # Update metadata
     meta = {

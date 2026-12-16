@@ -1,5 +1,6 @@
 """Preview generation helpers for HTML slide decks."""
 
+import re
 import tempfile
 from dataclasses import asdict
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any
 from src.utils.chordpro_parser import ChordPosition, ChordProLine, parse_chordpro
 from src.utils.html_renderer import render_html
 from src.utils.marp_generator import MarpOptions, generate_marp
+from src.utils.slide_layout import clamp_lines_per_slide, song_slide_count
 from src.utils.yaml_models import SongSection, SongYAML
 
 
@@ -43,6 +45,92 @@ class SongValidationError(ValueError):
         self.validation = validation
 
 
+class SavedSlideNotFoundError(LookupError):
+    """Raised when a requested saved slide does not exist."""
+
+
+class SavedSlidePreviewError(ValueError):
+    """Raised when a saved slide has no artefact that can be previewed."""
+
+    def __init__(self, message: str, available_formats: list[str] | None = None):
+        super().__init__(message)
+        self.available_formats = available_formats or []
+
+
+def generate_saved_slide_preview(slide_id: str) -> dict[str, Any]:
+    """Build preview data for a saved slide.
+
+    Prefers the stored HTML artefact. When the slide was saved without HTML,
+    the preview is rebuilt from the stored YAML or Marp markdown so every
+    saved song can be reviewed in the app.
+    """
+    from src.utils.slide_storage import get_slide, get_slide_file
+
+    if not isinstance(slide_id, str) or not slide_id:
+        raise SavedSlideNotFoundError("Slide not found")
+
+    meta = get_slide(slide_id)
+    if not meta:
+        raise SavedSlideNotFoundError("Slide not found")
+
+    title = meta.get("title") or "Untitled"
+
+    html_path = get_slide_file(slide_id, "html")
+    if html_path:
+        html_content = Path(html_path).read_text(encoding="utf-8")
+        return {
+            "id": meta.get("id", slide_id),
+            "title": title,
+            "html_content": _inject_preview_css_overrides(html_content),
+            "slide_count": _count_rendered_slides(html_content),
+            "warnings": [],
+            "source": "html",
+        }
+
+    if get_slide_file(slide_id, "yaml"):
+        from src.utils.compiler import _load_song_yaml
+
+        song = _load_song_yaml(slide_id)
+        result = _render_song_preview(song, {})
+        result.update({
+            "id": meta.get("id", slide_id),
+            "title": title,
+            "source": "yaml",
+        })
+        return result
+
+    marp_path = get_slide_file(slide_id, "marp")
+    if marp_path:
+        marp_markdown = Path(marp_path).read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory(prefix="band-deck-saved-preview-") as tmpdir:
+            html_path = Path(tmpdir) / "preview.html"
+            rendered_path = render_html(marp_markdown, output_path=html_path)
+            html_content = Path(rendered_path).read_text(encoding="utf-8")
+        return {
+            "id": meta.get("id", slide_id),
+            "title": title,
+            "html_content": _inject_preview_css_overrides(html_content),
+            "slide_count": _count_rendered_slides(html_content),
+            "warnings": [],
+            "source": "marp",
+        }
+
+    available_formats = sorted((meta.get("filenames") or {}).keys())
+    raise SavedSlidePreviewError(
+        "No previewable format is available for this slide",
+        available_formats=available_formats,
+    )
+
+
+def _count_rendered_slides(html_content: str) -> int:
+    """Count slide wrappers in a rendered Marp HTML deck."""
+    svg_matches = re.findall(r"<svg\b[^>]*data-marpit-svg", html_content)
+    if svg_matches:
+        return len(svg_matches)
+    section_matches = re.findall(r"<section\b", html_content)
+    return max(len(section_matches), 1)
+
+
 def _render_song_preview(song: SongYAML, payload: dict[str, Any]) -> dict[str, Any]:
     options = _options_from_payload(payload.get("options"))
     style = str(payload.get("style") or "practice")
@@ -66,7 +154,7 @@ def _render_song_preview(song: SongYAML, payload: dict[str, Any]) -> dict[str, A
         "html_content": html_content,
         "marp_markdown": marp_markdown,
         "warnings": warnings,
-        "slide_count": _slide_count(song),
+        "slide_count": _slide_count(song, options),
     }
 
 
@@ -120,6 +208,10 @@ def _song_from_payload(payload: dict[str, Any]) -> SongYAML:
 
     sections = _sections_from_payload(merged_song.get("sections"))
     arrangement = _arrangement_from_payload(merged_song.get("arrangement"), sections)
+    arrangement = _expand_section_repeats(
+        arrangement,
+        _section_repeats_from_payload(merged_song.get("section_repeats")),
+    )
 
     title = str(merged_song.get("title") or "").strip()
     if not title:
@@ -213,6 +305,37 @@ def _arrangement_from_payload(
     return arrangement
 
 
+def _section_repeats_from_payload(repeats_payload: Any) -> dict[str, int]:
+    """Read the editor's per-section repeat counts, clamped to 1-9."""
+    if not isinstance(repeats_payload, dict):
+        return {}
+    counts: dict[str, int] = {}
+    for section_name, raw_count in repeats_payload.items():
+        if not section_name:
+            continue
+        try:
+            count = int(raw_count)
+        except (TypeError, ValueError):
+            continue
+        if count < 2:
+            continue
+        counts[str(section_name)] = min(count, 9)
+    return counts
+
+
+def _expand_section_repeats(
+    arrangement: list[str],
+    section_repeats: dict[str, int],
+) -> list[str]:
+    """Repeat each arrangement entry according to its section repeat count."""
+    if not section_repeats:
+        return arrangement
+    expanded: list[str] = []
+    for section_name in arrangement:
+        expanded.extend([section_name] * section_repeats.get(section_name, 1))
+    return expanded
+
+
 def _options_from_payload(options_payload: Any) -> MarpOptions | None:
     if options_payload is None:
         return None
@@ -221,15 +344,33 @@ def _options_from_payload(options_payload: Any) -> MarpOptions | None:
         raise ValueError("Preview options must be an object")
 
     allowed_keys = {
-        "show_song_map",
         "show_metadata",
         "show_practice_notes",
         "font_size",
         "aspect_ratio",
+        "max_lines_per_slide",
     }
-    return MarpOptions(
-        **{key: value for key, value in options_payload.items() if key in allowed_keys}
-    )
+    cleaned = {
+        key: value for key, value in options_payload.items() if key in allowed_keys
+    }
+    font_size = cleaned.get("font_size")
+    if isinstance(font_size, (int, float)) and not isinstance(font_size, bool):
+        cleaned["font_size"] = f"{int(font_size)}px"
+    elif isinstance(font_size, str):
+        stripped = font_size.strip()
+        if stripped.isdigit():
+            cleaned["font_size"] = f"{stripped}px"
+    max_lines = cleaned.get("max_lines_per_slide")
+    if isinstance(max_lines, (int, float, str)) and not isinstance(max_lines, bool):
+        try:
+            parsed_lines = int(str(max_lines).strip())
+        except (TypeError, ValueError):
+            cleaned.pop("max_lines_per_slide", None)
+        else:
+            cleaned["max_lines_per_slide"] = clamp_lines_per_slide(parsed_lines)
+    else:
+        cleaned.pop("max_lines_per_slide", None)
+    return MarpOptions(**cleaned)
 
 
 def _preview_warnings(song: SongYAML) -> list[str]:
@@ -242,8 +383,9 @@ def _preview_warnings(song: SongYAML) -> list[str]:
     ]
 
 
-def _slide_count(song: SongYAML) -> int:
-    return 1 + sum(1 for section_name in song.arrangement if section_name in song.sections)
+def _slide_count(song: SongYAML, options: MarpOptions | None = None) -> int:
+    resolved = options or MarpOptions()
+    return song_slide_count(song, resolved.max_lines_per_slide)
 
 
 def _practice_notes_from_payload(practice_notes_payload: Any) -> dict[str, list[str]] | None:

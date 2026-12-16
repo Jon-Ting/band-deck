@@ -3,129 +3,236 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#f4f1ea">
     <title>Band-Deck</title>
-    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="icon" type="image/svg+xml" href="/static/brand/favicon.svg">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/favicon-32.png">
+    <link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
     <div class="container">
-        <header>
-            <h1>Band-Deck</h1>
-            <p>Create musician-friendly HTML slide decks with lyrics and chords in one click</p>
+        <header class="app-header">
+            <div class="brand">
+                <img class="brand__mark" src="/static/brand/band-deck-mark.svg" alt="" width="48" height="48">
+                <div class="brand__copy">
+                    <h1>Band-Deck</h1>
+                    <p>Create musician-friendly slide decks with lyrics and chords.</p>
+                </div>
+            </div>
+            <div class="header-meta">
+                <span class="header-pill">Lyrics · Chords · Slides</span>
+                <a class="ai-status" id="ai-status" href="#agent-panel" data-state="checking" title="Open Plan with a goal to see AI status details.">
+                    <span class="ai-status__dot" aria-hidden="true"></span>
+                    <span id="ai-status-label">AI: checking...</span>
+                </a>
+            </div>
         </header>
 
-        <div class="search-container">
-            <form id="search-form" class="search-form">
-                <div class="form-group">
-                    <label for="song-name">Song Name</label>
-                    <input type="text" id="song-name" name="song-name" placeholder="Enter song name" required>
+        <main id="main-content">
+            <section class="search-container" aria-labelledby="search-title">
+                <div class="section-head">
+                    <h2 id="search-title">Find a song</h2>
+                    <p class="section-description">Search by title. Add an artist or key to narrow the result, or pick a new key for the chords.</p>
                 </div>
-                <div class="form-group">
-                    <label for="artist-name">Artist (Optional)</label>
-                    <input type="text" id="artist-name" name="artist-name" placeholder="Enter artist name">
+                <form id="search-form" class="search-form">
+                    <div class="form-group">
+                        <label for="song-name">Song title</label>
+                        <input type="text" id="song-name" name="song-name" placeholder="e.g. Amazing Grace" autocomplete="off" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="artist-name">Artist (optional)</label>
+                        <input type="text" id="artist-name" name="artist-name" placeholder="e.g. John Newton" autocomplete="off">
+                    </div>
+                    <div class="form-group">
+                        <label for="key">Key (optional)</label>
+                        <input type="text" id="key" name="key" placeholder="e.g. G, F#, Bb" list="key-options" autocomplete="off">
+                        <datalist id="key-options">
+                            <option value="C"></option>
+                            <option value="G"></option>
+                            <option value="D"></option>
+                            <option value="A"></option>
+                            <option value="E"></option>
+                            <option value="F"></option>
+                            <option value="Bb"></option>
+                            <option value="Eb"></option>
+                            <option value="Ab"></option>
+                            <option value="F#"></option>
+                        </datalist>
+                    </div>
+                    <div class="button-container">
+                        <button type="submit" id="search-button">Generate slides</button>
+                    </div>
+                </form>
+            </section>
+
+            <div class="error-message" id="error-message" role="alert" hidden>
+                <p id="error-message-text">Sorry, we couldn't find that song. Please check the spelling or try another song.</p>
+                <button type="button" class="notice__close" id="dismiss-error" aria-label="Dismiss message">×</button>
+            </div>
+
+            <div class="loading" id="loading" role="status" aria-live="polite" hidden>
+                <div class="loading-spinner" aria-hidden="true"></div>
+                <p id="loading-text">Searching for your song...</p>
+            </div>
+
+            <section class="preview-container" id="preview-container" aria-labelledby="preview-title" hidden>
+                <div class="preview-header">
+                    <h2 id="preview-title">Preview and edit</h2>
+                    <p class="preview-description">Check the slides first. Fix any items in Checks. Then download a file or save the deck to your library.</p>
                 </div>
-                <div class="form-group">
-                    <label for="key">Key (Optional)</label>
-                    <input type="text" id="key" name="key" placeholder="e.g. C, G, F#">
+
+                <div class="deck-layout">
+                    <div class="deck-layout__stage">
+                        <!-- HTML Slide Preview -->
+                        <section class="html-preview-section" id="html-preview-section" aria-labelledby="live-preview-title">
+                            <h3 id="live-preview-title">Live preview</h3>
+                            <p class="preview-description">Click the preview, then use arrows or Space to move between slides and F for fullscreen. Press Esc to leave fullscreen.</p>
+                            <div id="html-slide-preview"></div>
+                        </section>
+                    </div>
+
+                    <div class="deck-layout__side">
+                        <!-- Actions -->
+                        <section class="action-bar" id="action-bar" aria-labelledby="actions-title">
+                            <h3 id="actions-title" class="visually-hidden">Download and save</h3>
+                            <div class="download-format-selector">
+                                <label for="download-format">Format</label>
+                                <select id="download-format" name="download-format">
+                                    <option value="html" selected>HTML slide deck (recommended)</option>
+                                    <option value="marp">Marp Markdown</option>
+                                    <option value="yaml">YAML source</option>
+                                    <option value="pptx">PowerPoint PPTX</option>
+                                    <option value="pdf">PDF</option>
+                                </select>
+                            </div>
+                            <div class="button-container">
+                                <button id="download-button" type="button" disabled>Download HTML slide deck</button>
+                                <button id="save-slide-button" type="button" class="secondary" disabled>Save slide</button>
+                            </div>
+                            <p class="action-bar__status" id="action-status" role="status" aria-live="polite" hidden></p>
+                        </section>
+
+                        <!-- One summary for all checks: errors, warnings, overflow, licensing -->
+                        <section class="checks" id="checks-summary" aria-labelledby="checks-title" hidden>
+                            <div class="checks__head">
+                                <h3 id="checks-title">Checks</h3>
+                                <p class="checks__status" id="checks-status" aria-live="polite"></p>
+                                <button type="button" class="checks__dismiss" id="dismiss-checks">Hide</button>
+                            </div>
+                            <details class="checks__group" id="checks-errors-group" open>
+                                <summary>Errors <span class="checks__badge" id="checks-errors-count">0</span></summary>
+                                <p class="checks__help">These issues block saving and downloading.</p>
+                                <ul id="checks-errors-list"></ul>
+                            </details>
+                            <details class="checks__group" id="checks-warnings-group">
+                                <summary>Warnings <span class="checks__badge" id="checks-warnings-count">0</span></summary>
+                                <p class="checks__help">Review these before you use the deck.</p>
+                                <ul id="checks-warnings-list"></ul>
+                            </details>
+                            <details class="checks__group" id="checks-overflow-group">
+                                <summary>Overflow <span class="checks__badge" id="checks-overflow-count">0</span></summary>
+                                <p class="checks__help">These sections may not fit on one slide.</p>
+                                <ul id="checks-overflow-list"></ul>
+                            </details>
+                            <details class="checks__group" id="checks-licensing-group">
+                                <summary>Licensing <span class="checks__badge" id="checks-licensing-count">0</span></summary>
+                                <ul id="checks-licensing-list"></ul>
+                            </details>
+                        </section>
+                    </div>
                 </div>
-                <div class="button-container">
-                    <button type="submit" id="search-button">Generate Slide</button>
+
+                <div class="editor-grid">
+                    <!-- Song Editor -->
+                    <details class="song-editor-section editor-disclosure" id="song-editor-container" open>
+                            <summary class="editor-disclosure__summary">
+                                <span class="editor-disclosure__title">Edit song details</span>
+                                <span class="editor-disclosure__hint">Title, key, sections, lyrics</span>
+                            </summary>
+                            <p class="editor-description">Make changes below. The preview updates shortly after you stop typing.</p>
+                            <div id="song-editor"></div>
+                        </details>
+
+                        <!-- Arrangement Editor -->
+                        <details class="song-editor-section editor-disclosure" id="arrangement-editor-container" open>
+                            <summary class="editor-disclosure__summary">
+                                <span class="editor-disclosure__title">Edit arrangement</span>
+                                <span class="editor-disclosure__hint">Order, add sections, practice notes</span>
+                            </summary>
+                            <p class="editor-description">Change the order of sections, choose how many times a section plays, and add practice notes for each slide. To rename, add, or delete sections, use Edit song details.</p>
+                            <div id="arrangement-editor"></div>
+                        </details>
                 </div>
-            </form>
-        </div>
+            </section>
 
-        <div class="error-message" id="error-message">
-            <p>Sorry, we couldn't find that song. Please check the spelling or try another song.</p>
-        </div>
+            <section class="saved-slides-container" id="saved-slides-container" aria-labelledby="saved-title">
+                <div class="saved-slides__head">
+                    <div>
+                        <h2 id="saved-title">Saved slides <span class="saved-slides__count" id="saved-slides-count" hidden></span></h2>
+                        <p class="section-description">Keep saved songs for later. Select slides to build one combined deck.</p>
+                    </div>
+                    <button id="cleanup-temp-files-button" type="button" class="secondary secondary--quiet" title="Remove temporary files that are not part of a saved slide">Clean up temporary files</button>
+                </div>
+                <div class="saved-slides__toolbar" id="saved-slides-toolbar" hidden>
+                    <label class="saved-slides__select-all">
+                        <input type="checkbox" id="select-all-slides">
+                        <span>Select all</span>
+                    </label>
+                    <p class="saved-slides__selection" id="selection-status" role="status">0 selected</p>
+                    <button type="button" id="compile-slides-button" disabled>Compile selected deck</button>
+                </div>
+                <div id="saved-slides-list" aria-live="polite">
+                    <p class="saved-slides__empty">Loading saved slides...</p>
+                </div>
+            </section>
 
-        <div class="loading" id="loading">
-            <div class="loading-spinner"></div>
-            <p>Searching for your song...</p>
-        </div>
+            <details class="agent-panel" id="agent-panel" aria-labelledby="agent-title">
+                <summary class="agent-panel__summary">
+                    <span id="agent-title" class="agent-panel__title">Plan with a goal</span>
+                    <span class="agent-panel__tag">Optional</span>
+                    <span class="agent-panel__hint">Describe the deck you want. The app plans the steps and shows what each step used. Built-in steps are always available.</span>
+                </summary>
+                <div class="agent-panel__body">
+                    <div class="agent-ai-note" id="agent-ai-note" data-state="checking">
+                        <span class="agent-ai-note__dot" aria-hidden="true"></span>
+                        <p id="agent-ai-note-text">Checking whether AI is available...</p>
+                    </div>
+                    <form id="agent-form" class="agent-form">
+                        <label for="agent-goal-input">What do you want to make?</label>
+                        <p class="agent-form__help" id="agent-goal-help">Include the song name. You can also add the author and the target key. Pick a deck type: <strong>practice</strong> (chords above lyrics), <strong>performance</strong> (lyrics only), or <strong>simple</strong>. You can also list output formats: yaml, marp, or html. Example: "Make a practice deck for Amazing Grace by Traditional in G with html".</p>
+                        <div class="agent-form__row">
+                            <input type="text" id="agent-goal-input" name="agent-goal" placeholder="e.g. Make a performance deck for Amazing Grace by Traditional in G" aria-describedby="agent-goal-help" required>
+                            <button type="submit" id="agent-run-button">Run goal</button>
+                        </div>
+                    </form>
+                    <section class="agent-run" id="agent-run-panel" aria-live="polite" hidden>
+                        <div class="agent-run__head">
+                            <h3>Run</h3>
+                            <p id="agent-run-status" class="agent-run__status"></p>
+                        </div>
+                        <p id="agent-run-message" class="agent-run__message" hidden></p>
+                        <ol id="agent-run-steps" class="agent-run__steps"></ol>
+                        <div id="agent-run-sources" class="agent-run__group" hidden>
+                            <h4>Sources</h4>
+                            <ul id="agent-run-sources-list"></ul>
+                        </div>
+                        <div id="agent-run-review" class="agent-run__group" hidden>
+                            <h4>Review items</h4>
+                            <ul id="agent-run-review-list"></ul>
+                        </div>
+                    </section>
+                </div>
+            </details>
+        </main>
 
-        <div class="preview-container" id="preview-container">
-            <h2>Preview</h2>
-            
-            <!-- Download Format Selector -->
-            <div class="download-format-selector">
-                <label for="download-format">Download Format:</label>
-                <select id="download-format" name="download-format">
-                    <option value="html" selected>HTML Slide Deck (Recommended)</option>
-                    <option value="marp">Marp Markdown</option>
-                    <option value="yaml">YAML Source</option>
-                    <option value="pdf">PDF (requires Marp CLI)</option>
-                </select>
-            </div>
-
-            <div class="button-container">
-                <button id="download-button">Download HTML Slide Deck</button>
-                <button id="save-slide-button">Save Slide</button>
-            </div>
-
-            <!-- Validation Warnings Display (errors that block save) -->
-            <div id="validation-errors" class="validation-errors validation-blocker" hidden>
-                <h4>⚠️ Validation Errors (must be fixed before saving)</h4>
-                <p class="validation-help">These issues prevent saving the slide:</p>
-                <ul id="validation-errors-list"></ul>
-            </div>
-
-            <!-- Validation Warnings Display (dismissible informational alerts) -->
-            <div id="validation-warnings" class="validation-warnings" hidden>
-                <h4>⚠ Validation Warnings</h4>
-                <p class="validation-help">These are advisories to review before using the slide.</p>
-                <ul id="validation-warnings-list"></ul>
-                <button id="dismiss-warnings" type="button" class="validation-dismiss">Dismiss</button>
-            </div>
-
-            <!-- Overflow Warnings -->
-            <div id="overflow-warnings" class="validation-warnings" hidden>
-                <h4>📏 Overflow Warnings</h4>
-                <p class="validation-help">Sections that may not fit on a single slide:</p>
-                <ul id="overflow-warnings-list"></ul>
-                <button id="dismiss-overflow" type="button" class="validation-dismiss">Dismiss</button>
-            </div>
-
-            <!-- Licensing Reminders -->
-            <div id="licensing-reminders" class="validation-warnings" hidden>
-                <h4>📜 Licensing Reminders</h4>
-                <ul id="licensing-reminders-list"></ul>
-                <button id="dismiss-licensing" type="button" class="validation-dismiss">Dismiss</button>
-            </div>
-
-            <!-- HTML Slide Preview -->
-            <div id="html-slide-preview-container" class="html-preview-section">
-                <h3>Live Preview</h3>
-                <p class="preview-description">Navigate through your slides using the controls below or keyboard shortcuts (arrows, space, P for presenter mode, F for fullscreen).</p>
-                <div id="html-slide-preview"></div>
-            </div>
-
-            <!-- Song Editor -->
-            <div id="song-editor-container" class="song-editor-section">
-                <h3>Edit Song Details</h3>
-                <p class="editor-description">Make changes to any field. The preview will automatically regenerate after you stop typing.</p>
-                <div id="song-editor"></div>
-            </div>
-
-            <!-- Arrangement Editor -->
-            <div id="arrangement-editor-container" class="song-editor-section">
-                <h3>Edit Arrangement</h3>
-                <p class="editor-description">Drag rows to reorder, set repeat counts, and capture intro/interlude/ending notes.</p>
-                <div id="arrangement-editor"></div>
-            </div>
-        </div>
-
-        <div class="saved-slides-container" id="saved-slides-container">
-            <h2>Saved Slides</h2>
-            <div class="button-container">
-                <button id="cleanup-temp-files-button">Cleanup Temporary Files</button>
-            </div>
-            <div id="saved-slides-list">
-                <!-- Saved slides will be listed here -->
-            </div>
-        </div>
-
-        <div class="disclaimer">
-            <h3>Copyright Notice & Fair Use Disclaimer</h3>
+        <footer class="disclaimer">
+            <img class="disclaimer__logo" src="/static/brand/band-deck-logo.svg" alt="Band-Deck" width="198" height="42">
+            <h3>Copyright notice and fair use disclaimer</h3>
             <p>This tool is intended for personal, educational, and live-performance use (worship services, concerts, rehearsals, and lessons). All content is retrieved from public sources and should be used in compliance with copyright laws.</p>
             <p>The generated slides are provided under fair use principles for:</p>
             <ul>
@@ -135,8 +242,19 @@
             </ul>
             <p>Users are responsible for ensuring they have appropriate licenses (e.g. <strong>CCLI</strong>, <strong>ASCAP / BMI / SESAC</strong>, etc.) for any copyrighted material used in public settings.</p>
             <p>Please respect the rights of artists and songwriters by using these materials appropriately and supporting their work through legitimate channels.</p>
-        </div>
+        </footer>
     </div>
+
+    <dialog class="saved-slide-preview-dialog" id="saved-slide-preview-dialog" aria-labelledby="saved-slide-preview-title">
+        <div class="saved-slide-preview-dialog__head">
+            <h2 id="saved-slide-preview-title">Saved slide preview</h2>
+            <button type="button" id="close-saved-slide-preview" class="secondary secondary--quiet">Close</button>
+        </div>
+        <p class="saved-slide-preview-dialog__status" id="saved-slide-preview-status" role="status" aria-live="polite" hidden></p>
+        <div id="saved-slide-preview-body" hidden></div>
+    </dialog>
+
+    <div class="toast-region" id="toast-region" role="status" aria-live="polite"></div>
 
     <script src="/static/js/slide_preview.js"></script>
     <script src="/static/js/song_editor.js"></script>

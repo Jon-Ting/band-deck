@@ -146,28 +146,27 @@ def test_edit_chord_then_regenerate_reflects_change(monkeypatch):
     assert updated["slide_count"] == initial["slide_count"]
 
 
-def test_show_song_map_option_controls_song_map_rendering(monkeypatch):
-    """Toggling the show_song_map option must add or remove the title-slide song-map marker."""
+def test_preview_omits_song_map_and_ignores_legacy_option(monkeypatch):
+    """Song maps are no longer rendered; the old show_song_map option is ignored."""
     _install_fake_renderer(monkeypatch, "Rendered")
 
     client = make_client()
     song = _song_with_single_section()
 
-    with_map = client.post(
+    legacy = client.post(
         "/api/preview",
         json={"song": song, "style": "practice", "options": {"show_song_map": True}},
     ).get_json()
 
-    without_map = client.post(
+    plain = client.post(
         "/api/preview",
-        json={"song": song, "style": "practice", "options": {"show_song_map": False}},
+        json={"song": song, "style": "practice"},
     ).get_json()
 
-    # The two renders must differ when the option changes
-    assert with_map["marp_markdown"] != without_map["marp_markdown"]
-    # Title-slide song-map marker only appears when the option is enabled
-    assert "**Song map:**" in with_map["marp_markdown"]
-    assert "**Song map:**" not in without_map["marp_markdown"]
+    assert "Song map:" not in legacy["marp_markdown"]
+    assert "&rarr;" not in legacy["marp_markdown"]
+    assert "Next:" not in legacy["marp_markdown"]
+    assert legacy["marp_markdown"] == plain["marp_markdown"]
 
 
 def test_warnings_are_consistent_across_preview_and_regenerate(monkeypatch):
@@ -210,7 +209,6 @@ def test_song_editor_payload_shape_renders_full_preview(monkeypatch):
             "style": "practice",
             "options": {
                 "show_metadata": True,
-                "show_song_map": True,
                 "show_practice_notes": True,
                 "font_size": "28px",
                 "aspect_ratio": "16:9",

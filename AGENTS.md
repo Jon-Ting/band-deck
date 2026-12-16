@@ -44,5 +44,5 @@ Search → chordpro_parser → SongYAML → marp_generator → html_renderer →
 
 - Song title: prefer `search_name` (user input) over `title` (scraped).
 - Business logic in `src/utils/` only; route handlers are thin wrappers.
-- Save formats: `{yaml, marp, html}` always; `pdf` optional. `pptx` is retired.
+- Save formats: `{yaml, marp, html}` always; `{pdf, pptx}` are opt-in (generated via Marp CLI; PPTX requires Marp Core v3+ to support `--pptx`).
 - `data/saved_slides/` is runtime data — never commit its contents.

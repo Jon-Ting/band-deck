@@ -269,17 +269,29 @@ class TestSlideStorage:
         html_path = get_slide_file(slide_id, "html")
         assert html_path is None
 
-    def test_get_slide_file_rejects_legacy_pptx_format(self):
-        """Test that pptx is no longer a recognised format on retrieval."""
-        song_data = {"search_name": "Legacy Format Song"}
+    def test_pptx_path_computed_but_none_when_not_saved(self):
+        """The ``pptx`` format now has a registered extension mapping; if a
+        slide was not saved with PPTX, ``get_slide_file`` returns ``None``
+        just like any other unsaved format."""
+        song_data = {"search_name": "PPTX Path Test"}
         meta = save_slide(song_data, formats=["yaml"])
         slide_id = meta["id"]
 
-        # The legacy PPTX format path helper would compute a non-existent file.
-        # The filename does not exist on disk and the metadata does not list it.
         pptx_path = get_slide_file(slide_id, "pptx")
         assert pptx_path is None
         assert "pptx" not in meta["filenames"]
+        # But the helper still computes a ``.pptx`` path on demand so
+        # callers can pre-allocate or check for in-flight files.
+        from src.utils.slide_storage import _slide_path
+        computed = _slide_path(slide_id, "pptx")
+        assert computed.endswith(".pptx")
+        assert not os.path.exists(computed)
+
+    def test_slide_path_helper_includes_pptx_extension(self):
+        """``_slide_path`` returns ``<id>.pptx`` for the pptx format."""
+        slide_id = "test-uuid-pptx"
+
+        assert _slide_path(slide_id, "pptx").endswith(".pptx")
 
     def test_delete_slide_removes_all_formats(self):
         """Test that deleting a slide removes all associated files."""

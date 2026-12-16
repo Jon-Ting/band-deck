@@ -1,3 +1,5 @@
+<img src="src/static/brand/band-deck-logo.svg" alt="Band-Deck" width="420">
+
 # 🎶 Band-Deck
 
 ## What is Band-Deck?
@@ -20,10 +22,10 @@ A Python Flask web application that creates musician-friendly slides with lyrics
 - 👁️ **Live preview** — See how the slide will look before downloading
 - 🌐 **HTML/Marp workflow** — Generates standalone Marp-driven HTML decks; preview in-browser, edit live, regenerate on blur
 - 🎬 **Multiple slide styles** — Choose `practice`, `performance`, or `simple` style for each song
-- 📝 **YAML editor** — Modify metadata, chords, lyrics, arrangement, and practice notes; the preview auto-updates after a 500 ms debounce
-- 🔔 **Validation warnings** — Live errors, slide overflow, and licensing reminders surface in the editor
-- 💾 **Slide library** — Save slides as YAML, Marp, HTML, or PDF; re-download or delete any time
-- 📦 **Batch compilation** — Combine saved slides into a single HTML deck with a clickable index
+- 📝 **Song and arrangement editors** — Edit metadata, chords, and lyrics in the song editor. Edit arrangement order, repeats, and practice notes in the arrangement editor. The preview auto-updates after a 500 ms debounce
+- 🔔 **Checks panel** — Live errors, slide overflow, and licensing reminders surface in one place; errors block saving and downloading
+- 💾 **Slide library** — Save slides as real YAML, Marp, and HTML files; re-download, delete with confirmation, or select cards to compile
+- 📦 **Batch compilation** — Select saved slides and compile them into a single HTML deck with a clickable index
 - 🧹 **Cleanup** — One-click removal of temporary files
 - ⚖️ **Unrestricted (for now)** — `/api/` endpoints have no per-client throttling; add `Flask-Limiter` or a reverse-proxy limiter before any public deployment
 
@@ -34,7 +36,6 @@ A Python Flask web application that creates musician-friendly slides with lyrics
 | `→`, `Space`, `PageDown` | Next slide |
 | `←`, `PageUp` | Previous slide |
 | `F` | Toggle fullscreen |
-| `P` | Toggle presenter mode (high-contrast sidebar, larger queue) |
 
 ---
 
@@ -136,12 +137,12 @@ uv run ruff check .
 
 1. **Search** — Enter the song name (and optionally the artist and a target key like `C`, `G`, `F#`).
 2. **Preview** — A live preview shows the slide layout and content.
-3. **Edit** — Tweak metadata, lyrics, chords, arrangement, or practice notes; the preview auto-regenerates after 500 ms.
-4. **Download** — Pick a format (HTML deck, Marp markdown, or YAML source) and download the rendered slide.
-5. **Save Slide** — Persist the slide locally for later use or batch compilation.
-6. **Saved Slides** — Browse, re-download, or delete saved slides.
-7. **Batch Compile** — Combine saved slides into a single HTML deck with a clickable index page.
-8. **Cleanup Temporary Files** — Remove temp artifacts.
+3. **Edit** — Tweak metadata, lyrics, and chords in the song editor. Tweak arrangement and practice notes in the arrangement editor. The preview auto-regenerates after 500 ms.
+4. **Download** — Pick a format (HTML deck, Marp markdown, YAML source, PDF, or PPTX) and download the current version.
+5. **Save slide** — Persist the slide locally for later use or batch compilation.
+6. **Saved slides** — Browse cards (newest first), preview, re-download, or delete saved slides.
+7. **Compile selected deck** — Tick saved slides and combine them into a single HTML deck with a clickable index page, in the order shown.
+8. **Clean up temporary files** — Remove temp artifacts.
 
 ---
 
@@ -161,6 +162,7 @@ All endpoints live under `/api/`. **No rate limiting is enforced** at the applic
 | GET    | `/api/saved_slides`                   | List metadata for every saved slide                              |
 | POST   | `/api/saved_slide/<id>` (PUT)         | Update a saved slide with new edited SongYAML data               |
 | DELETE | `/api/saved_slide/<id>`               | Delete a saved slide                                             |
+| GET    | `/api/saved_slide/<id>/preview`       | Return rendered HTML preview data for a saved slide              |
 | GET    | `/api/saved_slide/<id>/download/<fmt>`| Download an already-saved slide in the requested format         |
 | POST   | `/api/compile`                        | Combine multiple saved slides into a single HTML deck           |
 | POST   | `/api/clear_temp_files`               | Remove non-format temporary files in `data/saved_slides/`         |
@@ -209,6 +211,7 @@ Band-Deck/
 │   │   └── slide_storage.py   # Saves, lists, deletes slides (multi-format)
 │   ├── static/                # Frontend (HTML, CSS, JS)
 │   │   ├── index.html
+│   │   ├── brand/             # Logo suite: mark, lockup, slide stamp, favicons
 │   │   ├── css/style.css
 │   │   └── js/{app,slide_preview,song_editor,arrangement_editor}.js
 │   └── saved_slides/          # Per-slide .yaml + .marp.md + .html + .json metadata

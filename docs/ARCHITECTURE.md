@@ -36,10 +36,15 @@ Flask App
 - **Does not** contain business logic.
 
 ### `src/utils/search.py`
-- Fetches song HTML from any registered chord/lyric scraper, using a spoofed `User-Agent` per request. New sources register their own fetch + parse helpers; source selection lives in `search_song()`.
+- Tries Worship Together first and falls back to WorshipCommons (`src/utils/worship_commons_search.py`) when no page is found. New sources register their own fetch + parse helpers; source selection lives in `search_song()`.
 - Parses `<div class="chord-pro-line">` / `<div class="chord-pro-segment">` elements (the granularity used by the current bootstrap source) to extract interleaved chord + lyric pairs, grouped into named sections.
 - Transposes chords: reads the original key from source metadata (the current bootstrap reads `<meta property="cludo:originalKey">`), calculates semitone shift, and rewrites each chord symbol.
-- Returns a plain dict; knows nothing about PowerPoint or HTTP.
+- Returns a plain dict with an optional `source_name`; knows nothing about PowerPoint or HTTP.
+
+### `src/utils/worship_commons_search.py`
+- Searches the public ChurchApps WorshipCommons catalog by `q` and accepts only an exact title match (plus an artist match when a non-generic artist is given).
+- Fetches the song detail and converts its ChordPro into the same sectioned plain-text shape as `search.py`.
+- Records the song page URL, writer, original key, and CCLI number when the source provides them.
 
 ### `src/utils/yaml_converter.py`
 - Converts the raw scraped output from `search.py` (plain-text sections with chord/lyric lines) into a typed `SongYAML` dataclass tree (`src/utils/yaml_models.py`).
@@ -48,15 +53,35 @@ Flask App
 ### `src/utils/marp_generator.py`
 - `generate_marp(song, style, options)` — emits a Marp markdown deck for either the `practice` (chord-over-lyric) or `performance` (lyric only) preset.
 - Anchors chord columns above the syllable they apply to so the chord stays aligned with its lyric in the rendered HTML.
-- Emits an embedded `<style>` block with the band's typography preferences (see `_css_template` for the exact rule set).
+- Emits an embedded `<style>` block with the band's typography preferences and slide theme (see `_css_template` for the exact rule set). All slides use a warm paper backdrop with soft indigo and amber light washes, a slim brand bar at the top, and a quiet sound-ring motif in the bottom-right corner.
 
 ### `src/utils/html_renderer.py`
 - `render_html(marp_markdown, output_path, timeout)` — shells out to the `marp` CLI to convert Marp markdown into a self-contained HTML file.
 - `verify_marp_cli()` — used by `/api/health` to report whether the CLI is on the `PATH`; the API returns `status: degraded` if it is missing.
+- Adds a versioned Node.js 18+ directory (for example an `nvm` install) to `PATH` for Marp calls when the default `node` is older.
 - Enforces an upper bound (`MAX_MARKDOWN_BYTES`) and a per-call timeout (`DEFAULT_RENDER_TIMEOUT_SECONDS`) so a malicious or pathological input cannot run unbounded.
 
 ### `src/utils/preview.py`
 - `generate_preview(payload)` / `generate_regeneration(payload)` — orchestrate the `SongYAML → Marp → HTML` pipeline for the `/api/preview` and `/api/regenerate` endpoints.
+
+### `src/agents/` (agent skill layer)
+- `contracts.py` — `SkillManifest`, `SkillResult`, and `PlanStep` dataclasses.
+- `skills/definitions.py` — the ten Phase-1 skill manifests (`request-intake`, `song-research`, `metadata-source`, `chart-normalise`, `transpose-key`, `arrangement-plan`, `deck-build`, `deck-validate`, `library-store`, `setlist-compile`).
+- `skills/registry.py` — validated skill lookup.
+- `skills/executors.py` — deterministic skill executors that wrap the existing utilities. No AI runs in Phase 1.
+- `planner.py` — G1 planner; reads `BAND_DECK_AI_MODE` (default `off`) and marks fallback when a requested mode cannot use AI.
+- `runtime.py` — plan and run manager for `POST /api/agent/plan`, `POST /api/agent/runs`, and `GET /api/agent/runs/<id>`.
+- `runs.py` — JSON run records in `data/runs/<run_id>.json`.
+- `config.py` — AI mode and provider environment settings.
+- `llm.py` — optional OpenAI-compatible JSON completion adapter (`BAND_DECK_AI_BASE_URL`, `BAND_DECK_AI_API_KEY`, `BAND_DECK_AI_MODEL`).
+- `conductor.py` — optional AI request parsing with structured-field precedence and deterministic fallback.
+- `research_agent.py` — research step with an optional AI candidate match check and deterministic fallback.
+- `text_request.py` — deterministic parser for simple free-text deck requests.
+
+### `src/utils/skill_adapter.py`
+- Translates app `SongYAML` data to the canonical deck shape required by `band-deck-slide-generator/`, and back.
+- Injects safe defaults for missing metadata and sources so the portable skill package accepts the result.
+- Keeps the skill package Flask-free; the adapter lives on the app side.
 
 ### `src/utils/compiler.py`
 - `compile_slides_html(slide_ids)` — merges saved slides into a single HTML deck with a clickable index page. The output is an HTML file (not a binary presentation): slides load via anchors pointing at the per-deck `<section id="…">` blocks.
@@ -146,10 +171,11 @@ data/saved_slides/
 
 ## Frontend (Vanilla JS)
 
-- Single-page app in `src/static/index.html` + `src/static/js/{app,slide_preview,song_editor,arrangement_editor}.js`.
+- Single-page app in `src/static/index.html` + `src/static/js/{app,slide_preview,song_editor,arrangement_editor}.js`. The page uses a warm paper backdrop with soft indigo and amber light washes, subtle sound-ring arcs at the viewport corners, and a matching accent bar on the search card.
 - No framework, no build step.
 - Communicates with the Flask API via `fetch()`.
 - Live preview is rendered by loading the `html_content` field returned by `POST /api/preview` (and `/api/regenerate` after edits) into an `<iframe srcdoc="…">` in the editor pane.
+- The goal panel at the top calls `POST /api/agent/runs`. It shows the step list, source labels (`AI assist`, `Deterministic`, or fallback), sources, and review items. When a deck is ready, it loads the same preview and editors.
 
 ---
 

@@ -8,7 +8,7 @@ All endpoints are registered under the `/api/` prefix and are rate-limited to ap
 
 ### `GET /api/search`
 
-Search for a song and return structured lyrics/chords + a preview payload.
+Search for a song and return structured lyrics/chords. The app tries Worship Together first, then WorshipCommons when no page is found. WorshipCommons matches the title exactly, so a different song is not substituted.
 
 **Query Parameters**
 
@@ -30,8 +30,9 @@ curl "http://localhost:5000/api/search?song=Amazing%20Grace&artist=Traditional&k
   "search_name": "Amazing Grace",
   "artist": "Traditional",
   "content": "Verse 1\nG          Em\nI love You Lord\n...",
-  "source_url": "https://example.com/songs/amazing-grace-traditional/",
-  "original_key": "A",
+  "source_url": "https://worshipcommons.org/songs/YxPfAFYWOaG/",
+  "source_name": "WorshipCommons",
+  "original_key": "G",
   "key": "G"
 }
 ```
@@ -45,9 +46,31 @@ curl "http://localhost:5000/api/search?song=Amazing%20Grace&artist=Traditional&k
 
 ---
 
+### `POST /api/download/<format>`
+
+Render the song currently in the editor as a downloadable file. `format` is one of `html`, `marp`, `pdf`, or `pptx`. HTML/PDF/PPTX rendering needs Marp CLI (and a compatible browser for PDF). Optional `style` and `options` fields match the `/api/regenerate` payload so the file matches the preview.
+
+**Request Body** — JSON:
+```json
+{
+  "song": { "title": "Amazing Grace", "authors": ["Traditional"], "target_key": "G", "sections": {}, "arrangement": [] },
+  "style": "practice"
+}
+```
+
+**Responses**
+
+| Status | Body | Cause |
+|--------|------|-------|
+| `200` | File attachment (`.html`, `.md`, `.pdf`, or `.pptx`) | Success |
+| `400` | `{"error": "..."}` | Unknown format, missing song, or validation error |
+| `500` | `{"error": "..."}` | Marp CLI could not render the file |
+
+---
+
 ### `POST /api/save_slide`
 
-Save a song in the requested formats (YAML, Marp markdown, HTML, and optionally PDF) plus a JSON metadata sidecar.
+Save a song in the requested formats (YAML, Marp markdown, HTML, and optionally PDF or PPTX) plus a JSON metadata sidecar. Structured `SongYAML` payloads with `sections` produce real YAML/Marp/HTML artefacts; legacy raw payloads keep placeholder files. PPTX requires Marp Core v3+ (it shells out to `marp --pptx`).
 
 **Request Body** — JSON (same shape as the `search` response, without `pptx_preview`):
 ```json
@@ -106,6 +129,32 @@ Returns an empty array `[]` if no slides are saved.
 
 ---
 
+### `GET /api/saved_slide/<slide_id>/preview`
+
+Return preview data for one saved slide. The response includes `id`, `title`, `html_content`, `slide_count`, `warnings`, and `source` (`html`, `yaml`, or `marp`). The stored HTML artefact is used when present. Slides saved without HTML are rendered on the fly from their stored YAML or Marp markdown.
+
+**Success Response** `200 OK`
+```json
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "title": "Amazing Grace",
+  "html_content": "<!DOCTYPE html>...",
+  "slide_count": 6,
+  "warnings": [],
+  "source": "html"
+}
+```
+
+**Error Responses**
+
+| Status | Body | Cause |
+|--------|------|-------|
+| `404` | `{"error": "Slide not found"}` | Unknown `slide_id` |
+| `404` | `{"error": "No previewable format is available for this slide", "available_formats": [...]}` | The slide has no HTML, YAML, or Marp artefact |
+| `500` | `{"error": "Failed to render saved slide preview"}` | Marp CLI could not render the fallback preview |
+
+---
+
 ### `GET /api/saved_slide/<slide_id>`
 
 **Stub for the retired unversioned download endpoint.** Returns 404 with an explanatory message pointing callers to the per-format download route (`/api/saved_slide/<id>/download/<format>`).
@@ -155,6 +204,96 @@ curl -X POST "http://localhost:5000/api/clear_temp_files"
 ```json
 { "success": true, "message": "Temporary files cleared." }
 ```
+
+---
+
+### `GET /api/ai/status`
+
+Report whether optional AI assistance is available for the current server configuration. This endpoint checks environment settings only. It does not call the AI provider.
+
+**Success Response** `200 OK`
+```json
+{
+  "available": true,
+  "mode": "assist",
+  "configured": true,
+  "reason": "ready",
+  "message": "AI is on. AI can help read goals and check search results. If the AI service fails, the app uses built-in steps."
+}
+```
+
+AI is available only when `BAND_DECK_AI_MODE` is `assist` or `agent` and the base URL, API key, and model are set. `reason` is `ready`, `mode_off`, or `provider_not_configured`. The response never includes the API key.
+
+---
+
+### `POST /api/agent/plan`
+
+Build a plan for one goal (G1: make one deck) and write a run record to `data/runs/<run_id>.json`. This endpoint runs no song search, no render, and no save.
+
+**Request Body** — JSON:
+```json
+{
+  "goal": "G1",
+  "mode": "off",
+  "request": {
+    "song": "Amazing Grace",
+    "artist": "Traditional",
+    "key": "G",
+    "style": "practice",
+    "outputs": ["yaml", "marp", "html"]
+  }
+}
+```
+
+- `goal` is optional and defaults to `G1`.
+- `mode` is optional and defaults to `BAND_DECK_AI_MODE` (`off` when unset). `assist` and `agent` use the AI provider when `BAND_DECK_AI_BASE_URL`, `BAND_DECK_AI_API_KEY`, and `BAND_DECK_AI_MODEL` are set. Without a provider, or when the provider fails, the request uses deterministic planning and sets `fallback_reason`.
+- `request` accepts form fields at the top level as well. Either `song` or free text in `text` is required to produce a plan. Simple free text such as `Make a practice deck for Amazing Grace in G` is parsed deterministically when AI is off.
+- `style` is `practice`, `performance`, or `simple` (default `practice`).
+- `outputs` defaults to `["yaml", "marp", "html"]`.
+
+**Success Response** `200 OK`
+```json
+{
+  "run_id": "uuid",
+  "goal": "G1",
+  "mode": "off",
+  "requested_mode": "off",
+  "status": "planned",
+  "request": {"song": "Amazing Grace", "key": "G", "style": "practice", "outputs": ["yaml", "marp", "html"]},
+  "questions": [],
+  "fallback_reason": null,
+  "steps": [
+    {"step_id": 1, "skill": "request-intake", "mode": "deterministic", "source": "deterministic", "requires_approval": false, "status": "planned"}
+  ]
+}
+```
+
+Each step includes `skill`, `goal`, `reason`, `inputs`, `mode`, `source`, `requires_approval`, `status`, and `result` (`null` until execution). `source` is `deterministic`, `ai-assist`, or `deterministic-fallback`. `library-store` always has `requires_approval: true`.
+
+If a required field is missing or invalid, the response is still `200 OK` with `status: "needs_input"`, empty `steps`, and a `questions` list. A non-object JSON body returns `400`.
+
+---
+
+### `POST /api/agent/runs`
+
+Plan and execute one G1 goal. In `assist` or `agent` mode with a configured AI provider, AI assists with request parsing and the song candidate check. Every AI step falls back to deterministic code if the provider fails. Side effects stop at the approval gate.
+
+**Request Body** — same shape as `POST /api/agent/plan`.
+
+**Response** `200 OK` — the stored run record, including step results and `artefacts`:
+
+- `status: "awaiting_approval"` when all steps before `library-store` pass. `pending_step` names the step that needs approval. No slide is saved.
+- `status: "needs_review"` when validation returns errors. `library-store` is marked `blocked`.
+- `status: "failed"` when a skill fails (for example, song not found or Marp CLI missing). `error` explains why.
+- `status: "needs_input"` when the request is missing a song.
+
+`artefacts` contains `canonical_yaml`, `song_yaml`, `sources`, `marp_markdown`, `html_content`, `slide_count`, `validation`, `transposition`, `arrangement_source`, and `review_items`.
+
+---
+
+### `GET /api/agent/runs/<run_id>`
+
+Return a stored run record from `data/runs/<run_id>.json`. Returns `404` for an unknown or malformed id.
 
 ---
 

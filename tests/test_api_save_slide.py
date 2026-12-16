@@ -139,10 +139,11 @@ class TestSaveSlideEndpoint:
         assert "pptx" not in result["filenames"]
 
     def test_save_slide_rejects_invalid_formats(self):
-        """Test that invalid format values are rejected (including legacy pptx)."""
+        """Test that invalid format values are rejected (unknown tokens)."""
         client = make_client()
         song_data = make_song_data()
-        song_data["formats"] = ["yaml", "invalid_format", "pptx", "another_bad_one"]
+        # ``pptx`` is now a valid opt-in format; pick two unknown tokens instead.
+        song_data["formats"] = ["yaml", "invalid_format", "another_bad_one"]
 
         response = client.post("/api/save_slide", json=song_data)
 
@@ -151,21 +152,8 @@ class TestSaveSlideEndpoint:
         assert "error" in result
         assert "Invalid formats" in result["error"]
         assert "valid_formats" in result
-        # pptx must not appear in valid_formats now that the legacy export is gone
-        assert "pptx" not in result["valid_formats"]
-
-    def test_save_slide_rejects_legacy_pptx_token(self):
-        """Legacy ``pptx`` token must be rejected even if it is the only format."""
-        client = make_client()
-        song_data = make_song_data()
-        song_data["formats"] = ["pptx"]
-
-        response = client.post("/api/save_slide", json=song_data)
-
-        assert response.status_code == 400
-        result = response.get_json()
-        assert "Invalid formats" in result["error"]
-        assert "pptx" not in result["valid_formats"]
+        # pptx is now part of the supported set
+        assert "pptx" in result["valid_formats"]
 
     def test_save_slide_rejects_non_list_formats(self):
         """Test that formats parameter must be a list."""
@@ -244,7 +232,7 @@ class TestSaveSlideEndpoint:
         assert response.status_code == 200
 
     def test_save_slide_all_supported_formats(self):
-        """Test saving with all supported non-PPTX formats."""
+        """Test saving with all explicit basic formats."""
         client = make_client()
         song_data = make_song_data()
         song_data["formats"] = ["yaml", "marp", "html"]
@@ -256,4 +244,23 @@ class TestSaveSlideEndpoint:
 
         for format in ["yaml", "marp", "html"]:
             assert format in result["filenames"], f"Missing format: {format}"
+        assert "pptx" not in result["filenames"]
+
+    def test_save_slide_accepts_pptx_token_but_does_not_materialise(self):
+        """``/api/save_slide`` accepts the ``pptx`` token in ``formats``
+        (no format validation error) but does NOT pre-write a
+        non-PowerPoint ``.pptx`` placeholder that would break the
+        per-row download. PowerPoint materialisation happens on the
+        following ``PUT /api/saved_slide/<id>`` (which routes through
+        :func:`update_slide` and shells out to ``marp --pptx``)."""
+        client = make_client()
+        song_data = make_song_data()
+        song_data["formats"] = ["yaml", "html", "pptx"]
+        response = client.post("/api/save_slide", json=song_data)
+
+        assert response.status_code == 200
+        result = response.get_json()
+        # ``pptx`` token accepted; materials only become downloadable
+        # once a PUT shells out to Marp CLI — so ``filenames.pptx``
+        # is intentionally absent here.
         assert "pptx" not in result["filenames"]

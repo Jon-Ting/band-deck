@@ -148,6 +148,40 @@ class TestValidateEndpoint:
         body = response.get_json()
         assert any("placeholder" in err.lower() for err in body["errors"]), body["errors"]
 
+    def test_validate_clears_time_signature_error_when_field_is_empty(self):
+        client = make_client().test_client()
+        payload = _complete_song_payload()
+        payload["time_signature"] = "4-4"
+
+        invalid = client.post("/api/validate", json={"song": payload})
+        assert invalid.get_json()["errors"]
+
+        payload["time_signature"] = ""
+        cleared = client.post("/api/validate", json={"song": payload})
+
+        assert cleared.get_json()["errors"] == [], cleared.get_json()["errors"]
+
+    def test_validate_errors_explain_what_to_specify_without_regex(self):
+        client = make_client().test_client()
+        payload = _complete_song_payload()
+        payload["target_key"] = "H"
+        payload["time_signature"] = "4-4"
+        payload["sections"]["Verse 1"]["lines"][0]["chords"] = [
+            {"chord": "Bx", "position": 0}
+        ]
+
+        response = client.post("/api/validate", json={"song": payload})
+
+        assert response.status_code == 200
+        errors = response.get_json()["errors"]
+        assert any("note from A to G" in err for err in errors), errors
+        assert any("numbers separated by a slash" in err for err in errors), errors
+        chord_errors = [err for err in errors if "Bx" in err]
+        assert len(chord_errors) == 1, errors
+        assert "root A-G" in chord_errors[0]
+        for token in ("^", "$", "(?!", "(?:[", "[A-G]"):
+            assert not any(token in err for err in errors), (token, errors)
+
 
 class TestHealthEndpoint:
     """Focused tests for /api/health"""

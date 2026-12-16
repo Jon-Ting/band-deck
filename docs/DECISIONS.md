@@ -153,3 +153,80 @@ Use plain HTML, CSS, and JavaScript served directly by Flask's `static` folder. 
 ### Trade-offs
 - No hot module reload during development.
 - Refactoring the JS is harder without module bundling for large feature additions.
+
+---
+
+## ADR-008 — Deterministic agent skill layer with canonical deck adapter
+
+**Date**: Phase 1 implementation  
+**Status**: Active
+
+### Context
+Band-Deck is moving to goal-driven agents, but the current Python pipeline is deterministic and must keep working when AI is off or unavailable. The portable `band-deck-slide-generator` package also uses a canonical deck shape that differs from the app's `SongYAML` model.
+
+### Decision
+- Add `src/agents/` with typed skill manifests, a registry, deterministic executors, a G1 planner, a run manager, and JSON run records under `data/runs/`.
+- Expose `POST /api/agent/plan`, `POST /api/agent/runs`, and `GET /api/agent/runs/<run_id>`.
+- Default `BAND_DECK_AI_MODE` to `off`. Phase 1 executes only deterministic skills; a request for `assist` or `agent` mode is marked as a deterministic fallback.
+- Stop execution before `library-store` until the user approves.
+- Add `src/utils/skill_adapter.py` to translate `SongYAML` ↔ canonical deck shape. The portable skill package stays Flask-free.
+
+### Rationale
+- Existing utilities stay the source of truth for parsing, transposition, validation, rendering, and storage.
+- A common skill layer lets AI steps be added per skill in later phases without changing the deterministic path.
+- Run records make every plan and fallback visible and repeatable.
+
+### Trade-offs
+- Phase 1 has no approval endpoint or UI yet, so a run stops at `awaiting_approval` and does not save.
+- `library-store` wraps the existing `save_slide` path, which still writes placeholder format files on first save.
+- The adapter adds `app_type` on canonical sections when the app section type is outside the canonical enum (`outro`, `interlude`).
+- Phase 1 supported only `off`; ADR-009 adds optional AI assist.
+
+---
+
+## ADR-009 — Optional OpenAI-compatible AI assist with deterministic fallback
+
+**Date**: Phase 2 implementation  
+**Status**: Active
+
+### Context
+Phase 2 adds AI assistance to the G1 song-to-deck flow: parsing unclear free-text requests and checking the found song match. The app must still work with no AI key, and users need to see when AI was or was not used.
+
+### Decision
+- Add `src/agents/llm.py`, a provider-neutral JSON completion adapter for OpenAI-compatible chat completion endpoints. Provider settings come only from environment variables (`BAND_DECK_AI_BASE_URL`, `BAND_DECK_AI_API_KEY`, `BAND_DECK_AI_MODEL`, optional `BAND_DECK_AI_TIMEOUT`).
+- Add deterministic free-text parsing for common request forms in `src/agents/text_request.py`.
+- Use AI in `assist` and `agent` modes only for request parsing and the research candidate check. Structured request fields always win over AI output. AI output goes through the same deterministic validation as form input.
+- Every AI call falls back to deterministic code when the provider is missing, fails, or returns invalid data. Results record `source` as `ai-assist`, `deterministic`, or `deterministic-fallback`, and the run records `fallback_reason`.
+- Add a goal input and run panel to the frontend. It shows steps, source labels, sources, review items, and loads the preview when the run stops at `awaiting_approval` or `needs_review`.
+
+### Rationale
+- The app stays fully usable with AI off.
+- One small provider interface avoids coupling the app to a vendor and keeps tests network-free through a fake provider.
+- The same deterministic checks gate both AI and form input.
+
+### Trade-offs
+- Only two steps use AI in this phase; other skills remain deterministic even in `assist` mode.
+- A real AI run needs a compatible provider endpoint and credentials; there is no built-in model.
+- The goal UI does not yet include the approval action for saving; saving still uses the existing Save Slide button.
+
+---
+
+## ADR-010 — Fallback song source and Marp Node.js resolution
+
+**Date**: Bug fix after live testing  
+**Status**: Active
+
+### Context
+Worship Together has no page for the traditional "Amazing Grace", so the G1 run stopped at song research. Also, Marp was installed under an `nvm` Node.js 24 directory, but the `marp` command used the old system Node.js 12 and failed.
+
+### Decision
+- Add WorshipCommons (ChurchApps) as a second public source in `src/utils/worship_commons_search.py`. `search_song()` tries Worship Together first and then WorshipCommons.
+- WorshipCommons accepts only an exact title match. When the user gives an artist, it must match the writer unless the artist is a generic label such as "Traditional". This prevents substitution of a different song.
+- Convert WorshipCommons ChordPro into the existing sectioned plain-text search shape, so normalisation, transposition, rendering, validation, and approval stay unchanged.
+- In `html_renderer.py`, find a Node.js 18+ binary in a versioned install directory near Marp or under `~/.nvm` and add its directory to `PATH` for Marp calls.
+- The goal run panel shows plain status words instead of the raw `mode: off` value.
+
+### Trade-offs
+- A live song search needs network access to one of the public sources.
+- The Node.js path fix relies on a versioned folder name such as `v24.18.1`; a Node.js 18+ system install on `PATH` needs no fix.
+- AI mode remains available through the API and environment, but the goal panel does not show the raw mode value.

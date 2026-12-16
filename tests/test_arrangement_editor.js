@@ -150,6 +150,10 @@ class FakeEvent {
     this.dataTransfer = init.dataTransfer || null;
     this.currentTarget = init.currentTarget || null;
     this.target = init.target || null;
+    this.clientY = init.clientY;
+    this.ctrlKey = Boolean(init.ctrlKey);
+    this.metaKey = Boolean(init.metaKey);
+    this.shiftKey = Boolean(init.shiftKey);
     this.defaultPrevented = false;
   }
 
@@ -211,8 +215,7 @@ function makeSong() {
     },
     arrangement: ['Verse 1', 'Chorus', 'Verse 2', 'Bridge'],
     practice_notes: {
-      intro: ['Wait 4 beats before starting'],
-      outro: ['Hold last chord 2 bars'],
+      general: ['Wait 4 beats before starting'],
     },
   };
 }
@@ -256,7 +259,7 @@ function findRow(container, sectionName) {
   );
 }
 
-test('renders one draggable row per arrangement entry with section notes', () => {
+test('renders arrangement rows, then practice notes below the add section box', () => {
   const { container, editor } = makeEditor();
 
   editor.setSongData(makeSong());
@@ -264,36 +267,88 @@ test('renders one draggable row per arrangement entry with section notes', () =>
   const rows = container.querySelectorAll('[data-section]').map((r) => r.attributes['data-section']);
   assert.deepEqual(rows, ['Verse 1', 'Chorus', 'Verse 2', 'Bridge']);
 
-  const introNote = editor.fields.intro;
-  assert.equal(introNote.value, 'Wait 4 beats before starting');
-  assert.equal(editor.fields.outro.value, 'Hold last chord 2 bars');
-  assert.equal(editor.fields.interlude.value, '');
-
   // The adder reflects the song's section catalogue.
   const options = editor.adderSelect.children.map((c) => c.value);
   assert.deepEqual(options, ['', 'Bridge', 'Chorus', 'Verse 1', 'Verse 2']);
+
+  // Section Notes and the arrangement text field are gone.
+  assert.equal(container.querySelectorAll('[data-note-kind]').length, 0);
+  assert.equal(container.querySelectorAll('[data-field]').length, 0);
+
+  // Practice Notes sits below the Add section box.
+  const adderIndex = editor.root.children.indexOf(editor.adder);
+  const notesIndex = editor.root.children.indexOf(editor.practiceNotesSection);
+  assert.equal(notesIndex > adderIndex, true);
+
+  assert.equal(editor.noteBoxes.length, 1);
+  assert.equal(editor.noteBoxes[0].key, 'general');
+  assert.equal(editor.noteBoxes[0].textarea.value, 'Wait 4 beats before starting');
 });
 
-test('repeat count input updates songData.section_repeats and triggers debounced regeneration', async () => {
-  const { editor, fetchCalls, timers, container } = makeEditor();
+test('rows use compact duplicate and remove buttons and have no repeat controls', () => {
+  const { editor, container } = makeEditor();
   editor.setSongData(makeSong());
 
   const chorusRow = findRow(container, 'Chorus');
-  const repeatInput = chorusRow.children.find(
-    (c) => c.tagName === 'LABEL',
-  ).children.find((c) => c.tagName === 'INPUT');
-  repeatInput.value = '3';
-  repeatInput.dispatchEvent(new FakeEvent('input'));
+  assert.equal(chorusRow.children.some((c) => c.tagName === 'LABEL'), false);
+  assert.equal(chorusRow.children.some((c) => c.textContent === 'Repeats'), false);
 
-  assert.equal(editor.songData.section_repeats.Chorus, 3);
-  assert.equal(timers.callbacks.size, 1);
-  assert.equal([...timers.callbacks.values()][0].delay, 500);
+  const duplicateBtn = chorusRow.children.find(
+    (c) => c.className === 'arrangement-editor__duplicate',
+  );
+  const removeBtn = chorusRow.children.find(
+    (c) => c.className === 'arrangement-editor__remove',
+  );
+  assert.equal(duplicateBtn.textContent, '+');
+  assert.equal(removeBtn.textContent, '-');
+  assert.equal(
+    duplicateBtn.attributes['aria-label'],
+    'Duplicate Chorus after this row',
+  );
+  assert.equal(
+    removeBtn.attributes['aria-label'],
+    'Remove Chorus from arrangement',
+  );
+});
 
-  await timers.runOnlyTimer();
+test('dragover shows an insertion line before or after the hovered row', () => {
+  const { editor } = makeEditor();
+  editor.setSongData(makeSong());
 
-  assert.equal(fetchCalls.length, 1);
-  const payload = JSON.parse(fetchCalls[0].init.body);
-  assert.equal(payload.song.section_repeats.Chorus, 3);
+  editor._dragIndex = 0;
+  editor._dragKey = 'Verse 1';
+  const bridgeRow = editor.itemNodes[3];
+  bridgeRow.getBoundingClientRect = () => ({ top: 100, height: 40 });
+
+  bridgeRow.dispatchEvent(new FakeEvent('dragover', { clientY: 105 }));
+  assert.equal(bridgeRow.classList.contains('is-drop-before'), true);
+  assert.equal(bridgeRow.classList.contains('is-drop-after'), false);
+
+  bridgeRow.dispatchEvent(new FakeEvent('dragover', { clientY: 135 }));
+  assert.equal(bridgeRow.classList.contains('is-drop-before'), false);
+  assert.equal(bridgeRow.classList.contains('is-drop-after'), true);
+
+  const marked = editor.itemNodes.filter((row) => (
+    row.classList.contains('is-drop-before')
+    || row.classList.contains('is-drop-after')
+  ));
+  assert.equal(marked.length, 1);
+});
+
+test('drop after a row moves the dragged row below it', () => {
+  const { editor } = makeEditor();
+  editor.setSongData(makeSong());
+
+  editor._dragIndex = 0;
+  editor._dragKey = 'Verse 1';
+  const bridgeRow = editor.itemNodes[3];
+  bridgeRow.getBoundingClientRect = () => ({ top: 100, height: 40 });
+  bridgeRow.dispatchEvent(new FakeEvent('drop', { clientY: 135 }));
+
+  assert.deepEqual(
+    editor.songData.arrangement,
+    ['Chorus', 'Verse 2', 'Bridge', 'Verse 1'],
+  );
 });
 
 test('drop with a current dragKey reorders the arrangement', () => {
@@ -335,7 +390,7 @@ test('add and remove buttons mirror songData.arrangement updates', () => {
   // Remove "Chorus"
   const chorusRow = findRow(container, 'Chorus');
   const removeBtn = chorusRow.children.find(
-    (c) => c.tagName === 'BUTTON',
+    (c) => c.className === 'arrangement-editor__remove',
   );
   removeBtn.dispatchEvent(new FakeEvent('click'));
   assert.deepEqual(editor.songData.arrangement, ['Verse 1', 'Verse 2', 'Bridge']);
@@ -346,37 +401,242 @@ test('add and remove buttons mirror songData.arrangement updates', () => {
   assert.deepEqual(editor.songData.arrangement, ['Verse 1', 'Verse 2', 'Bridge', 'Verse 2']);
 });
 
-test('intro/interlude/outro note edits write to practice_notes', async () => {
-  const { editor, fetchCalls, timers } = makeEditor();
+test('plus button duplicates the clicked row right after it', () => {
+  const { editor, container, timers } = makeEditor();
   editor.setSongData(makeSong());
 
-  editor.fields.interlude.value = 'Two bars of percussion only';
-  editor.fields.interlude.dispatchEvent(new FakeEvent('input'));
+  const chorusRow = findRow(container, 'Chorus');
+  const duplicateBtn = chorusRow.children.find(
+    (c) => c.className === 'arrangement-editor__duplicate',
+  );
+  duplicateBtn.dispatchEvent(new FakeEvent('click'));
 
-  assert.deepEqual(editor.songData.practice_notes.interlude, ['Two bars of percussion only']);
-
-  await timers.runOnlyTimer();
-  assert.equal(fetchCalls.length, 1);
-  const payload = JSON.parse(fetchCalls[0].init.body);
-  assert.deepEqual(payload.song.practice_notes.interlude, ['Two bars of percussion only']);
+  assert.deepEqual(
+    editor.songData.arrangement,
+    ['Verse 1', 'Chorus', 'Chorus', 'Verse 2', 'Bridge'],
+  );
+  const rowsAfter = editor.itemNodes.map(
+    (row) => row.attributes['data-section'],
+  );
+  assert.deepEqual(
+    rowsAfter,
+    ['Verse 1', 'Chorus', 'Chorus', 'Verse 2', 'Bridge'],
+  );
+  assert.equal(timers.callbacks.size, 1);
 });
 
-test('repeat count of zero clears the section_repeats entry', () => {
+test('minus button removes only the clicked row when a section repeats', () => {
   const { editor } = makeEditor();
+  const song = makeSong();
+  song.arrangement = ['Verse 1', 'Chorus', 'Chorus', 'Bridge'];
+  editor.setSongData(song);
+
+  const secondChorus = editor.itemNodes[2];
+  assert.equal(secondChorus.attributes['data-section'], 'Chorus');
+  const removeBtn = secondChorus.children.find(
+    (c) => c.className === 'arrangement-editor__remove',
+  );
+  removeBtn.dispatchEvent(new FakeEvent('click'));
+
+  assert.deepEqual(
+    editor.songData.arrangement,
+    ['Verse 1', 'Chorus', 'Bridge'],
+  );
+  assert.deepEqual(
+    editor.itemNodes.map((row) => row.attributes['data-section']),
+    ['Verse 1', 'Chorus', 'Bridge'],
+  );
+});
+
+test('removing a row clears its section_repeats entry', () => {
+  const { editor, container } = makeEditor();
   const song = makeSong();
   song.section_repeats = { Chorus: 2 };
   editor.setSongData(song);
 
-  editor._onRepeatChange('Chorus', '0');
+  const chorusRow = findRow(container, 'Chorus');
+  const removeBtn = chorusRow.children.find(
+    (c) => c.className === 'arrangement-editor__remove',
+  );
+  removeBtn.dispatchEvent(new FakeEvent('click'));
 
   assert.equal(editor.songData.section_repeats.Chorus, undefined);
 });
 
-test('repeat count above max clamps to 9', () => {
+test('practice note boxes target slides and split slide parts', async () => {
+  const { editor, fetchCalls, timers } = makeEditor();
+  const song = makeSong();
+  song.practice_notes = { general: ['Opening note'], intro: ['Keep intro cue'] };
+  song.sections['Verse 1'].lines = [
+    { chordpro: '[D]Line one' },
+    { chordpro: '' },
+    { chordpro: '[G]Line two' },
+  ];
+  editor.setSongData(song);
+
+  assert.deepEqual(
+    editor.slideTargets.map((target) => target.key),
+    ['general', 'Verse 1', 'Verse 1 (slide 2)', 'Chorus', 'Verse 2', 'Bridge'],
+  );
+  assert.equal(editor.noteBoxes.length, 1);
+  assert.equal(editor.noteBoxes[0].select.value, 'general');
+
+  editor.addNoteButton.dispatchEvent(new FakeEvent('click'));
+  assert.equal(editor.noteBoxes.length, 2);
+  const verseOneBox = editor.noteBoxes[1];
+  assert.equal(verseOneBox.key, 'Verse 1');
+  verseOneBox.textarea.value = 'Watch the drums';
+  verseOneBox.textarea.dispatchEvent(new FakeEvent('input'));
+  assert.deepEqual(editor.songData.practice_notes['Verse 1'], ['Watch the drums']);
+  assert.deepEqual(editor.songData.practice_notes.intro, ['Keep intro cue']);
+
+  editor.addNoteButton.dispatchEvent(new FakeEvent('click'));
+  assert.equal(editor.noteBoxes.length, 3);
+  const verseTwoBox = editor.noteBoxes[2];
+  assert.equal(verseTwoBox.key, 'Verse 1 (slide 2)');
+  verseTwoBox.textarea.value = 'Quiet on part two';
+  verseTwoBox.textarea.dispatchEvent(new FakeEvent('input'));
+  assert.deepEqual(
+    editor.songData.practice_notes['Verse 1 (slide 2)'],
+    ['Quiet on part two'],
+  );
+
+  await timers.runOnlyTimer();
+  const payload = JSON.parse(fetchCalls[0].init.body);
+  assert.deepEqual(payload.song.practice_notes['Verse 1 (slide 2)'], [
+    'Quiet on part two',
+  ]);
+  assert.equal(editor.addNoteButton.disabled, false);
+});
+
+test('section blank line creates a new note target and updates labels', () => {
   const { editor } = makeEditor();
-  editor.setSongData(makeSong());
+  const song = makeSong();
+  editor.setSongData(song);
 
-  editor._onRepeatChange('Chorus', '47');
+  assert.deepEqual(
+    editor.slideTargets.map((target) => target.key),
+    ['general', 'Verse 1', 'Chorus', 'Verse 2', 'Bridge'],
+  );
 
-  assert.equal(editor.songData.section_repeats.Chorus, 9);
+  song.sections['Verse 1'].lines = [
+    { chordpro: '[D]Placeholder lyric' },
+    { chordpro: '' },
+    { chordpro: '[G]Second slide' },
+  ];
+  editor.setSongData(song);
+
+  assert.deepEqual(
+    editor.slideTargets.map((target) => target.key),
+    ['general', 'Verse 1', 'Verse 1 (slide 2)', 'Chorus', 'Verse 2', 'Bridge'],
+  );
+  const labels = editor.slideTargets.map((target) => target.label);
+  assert.equal(labels.includes('Verse 1 (slide 1 of 2)'), true);
+  assert.equal(labels.includes('Verse 1 (slide 2 of 2)'), true);
+});
+
+test('repeated sections get separate note targets and legacy labels', () => {
+  const { editor, fetchCalls, timers } = makeEditor();
+  const song = makeSong();
+  song.arrangement = ['Verse 1', 'Chorus', 'Verse 1'];
+  song.practice_notes = { 'Verse 1': ['Both repeats'] };
+  editor.setSongData(song);
+
+  assert.deepEqual(
+    editor.slideTargets.map((target) => target.key),
+    ['general', 'Verse 1 (repeat 1)', 'Chorus', 'Verse 1 (repeat 2)'],
+  );
+  assert.equal(editor.noteBoxes.length, 1);
+  assert.equal(editor.noteBoxes[0].key, 'Verse 1');
+  const legacyOption = editor.noteBoxes[0].select.children.find(
+    (option) => option.value === 'Verse 1',
+  );
+  assert.equal(legacyOption.textContent, 'Verse 1 (all 2 repeats)');
+
+  editor.addNoteButton.dispatchEvent(new FakeEvent('click'));
+  const repeatBox = editor.noteBoxes[1];
+  repeatBox.select.value = 'Verse 1 (repeat 2)';
+  repeatBox.select.dispatchEvent(new FakeEvent('change'));
+  repeatBox.textarea.value = 'Second time only';
+  repeatBox.textarea.dispatchEvent(new FakeEvent('input'));
+  assert.deepEqual(editor.songData.practice_notes['Verse 1 (repeat 2)'], [
+    'Second time only',
+  ]);
+
+  return timers.runOnlyTimer().then(() => {
+    const payload = JSON.parse(fetchCalls[0].init.body);
+    assert.deepEqual(payload.song.practice_notes['Verse 1 (repeat 2)'], [
+      'Second time only',
+    ]);
+  });
+});
+
+test('section repeats expand split slide targets with repeat labels', () => {
+  const { editor } = makeEditor();
+  const song = makeSong();
+  song.arrangement = ['Verse 1', 'Chorus'];
+  song.section_repeats = { Chorus: 2 };
+  song.sections.Chorus.lines = [
+    { chordpro: '[G]Chorus line' },
+    { chordpro: '' },
+    { chordpro: '[C]Chorus tag' },
+  ];
+  editor.setSongData(song);
+
+  assert.deepEqual(
+    editor.slideTargets.map((target) => target.key),
+    [
+      'general',
+      'Verse 1',
+      'Chorus (repeat 1)',
+      'Chorus (repeat 1, slide 2)',
+      'Chorus (repeat 2)',
+      'Chorus (repeat 2, slide 2)',
+    ],
+  );
+  const labels = editor.slideTargets.map((target) => target.label);
+  assert.equal(
+    labels.includes('Chorus (repeat 2 of 2, slide 2 of 2)'),
+    true,
+  );
+});
+
+test('renamed sections from the song editor update rows, adder options, and note targets', () => {
+  const { editor, container } = makeEditor();
+  const song = makeSong();
+  song.sections['Verse A'] = { ...song.sections['Verse 1'], name: 'Verse A' };
+  delete song.sections['Verse 1'];
+  song.arrangement = ['Verse A', 'Chorus', 'Verse 2', 'Bridge'];
+  song.practice_notes = { 'Verse A': ['Watch the turn'] };
+  editor.setSongData(song);
+
+  const rows = container
+    .querySelectorAll('[data-section]')
+    .map((row) => row.attributes['data-section']);
+  assert.deepEqual(rows, ['Verse A', 'Chorus', 'Verse 2', 'Bridge']);
+  assert.deepEqual(
+    editor.adderSelect.children.map((child) => child.value),
+    ['', 'Bridge', 'Chorus', 'Verse 2', 'Verse A'],
+  );
+  assert.equal(editor.noteBoxes[0].key, 'Verse A');
+  assert.equal(editor.noteBoxes[0].textarea.value, 'Watch the turn');
+});
+
+test('changing note target moves the note and removing clears it', () => {
+  const { editor } = makeEditor();
+  const song = makeSong();
+  song.practice_notes = { general: ['Title note'], Chorus: ['Hold the chord'] };
+  editor.setSongData(song);
+
+  const titleBox = editor.noteBoxes[0];
+  titleBox.select.value = 'Verse 1';
+  titleBox.select.dispatchEvent(new FakeEvent('change'));
+  assert.equal(editor.songData.practice_notes.general, undefined);
+  assert.deepEqual(editor.songData.practice_notes['Verse 1'], ['Title note']);
+  assert.deepEqual(editor.songData.practice_notes.Chorus, ['Hold the chord']);
+
+  titleBox.removeButton.dispatchEvent(new FakeEvent('click'));
+  assert.equal(editor.noteBoxes.length, 1);
+  assert.equal(editor.songData.practice_notes['Verse 1'], undefined);
+  assert.deepEqual(editor.songData.practice_notes.Chorus, ['Hold the chord']);
 });

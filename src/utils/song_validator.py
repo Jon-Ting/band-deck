@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass
 
 from src.utils.chord_parser import CHORD_GRAMMAR_RE, is_valid_chord
+from src.utils.slide_layout import practice_notes_for_slide, split_section_lines
 from src.utils.yaml_models import SongYAML
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,19 @@ PLACEHOLDER_PATTERNS = [
     re.compile(r"TBD", re.IGNORECASE),
     re.compile(r"XXX", re.IGNORECASE),
 ]
+
+CHORD_FORMAT_GUIDE = (
+    "Write chords like G, Bm, D/F#, Cmaj7, or G7b9: root A-G, optional # or b, "
+    "quality or numbers (m, sus4, add9, madd9, 7, b9), and optional bass."
+)
+
+
+def format_invalid_chord_message(chord: str, section_name: str, line_number: int) -> str:
+    """Return a plain-language error message for an invalid chord symbol."""
+    return (
+        f"Invalid chord symbol '{chord}' in section '{section_name}', line {line_number}. "
+        f"{CHORD_FORMAT_GUIDE}"
+    )
 
 
 @dataclass
@@ -77,7 +91,8 @@ def validate_song(song: SongYAML, check_placeholders: bool = False) -> Validatio
     for arrangement_item in song.arrangement:
         if arrangement_item not in song.sections:
             errors.append(
-                f"Arrangement references non-existent section: '{arrangement_item}'"
+                f"Arrangement references non-existent section: '{arrangement_item}'. "
+                "Add a section with that name or remove it from the arrangement."
             )
             logger.warning(f"Invalid arrangement reference: {arrangement_item}")
 
@@ -87,7 +102,9 @@ def validate_song(song: SongYAML, check_placeholders: bool = False) -> Validatio
             for chord_pos in line.chords:
                 if not is_valid_chord(chord_pos.chord):
                     errors.append(
-                        f"Invalid chord symbol '{chord_pos.chord}' in section '{section_name}', line {line_idx + 1}"
+                        format_invalid_chord_message(
+                            chord_pos.chord, section_name, line_idx + 1
+                        )
                     )
                     logger.warning(
                         f"Invalid chord: {chord_pos.chord} in {section_name}"
@@ -96,26 +113,38 @@ def validate_song(song: SongYAML, check_placeholders: bool = False) -> Validatio
     # Verify all sections have clear labels
     for section_name, section in song.sections.items():
         if not section_name or not section_name.strip():
-            errors.append(f"Section has empty or missing label: {section}")
+            errors.append(
+                "Section has empty or missing label. "
+                "Give each section a name, such as 'Verse 1' or 'Chorus'."
+            )
             logger.warning("Found section with empty label")
 
         if not section.name or not section.name.strip():
             errors.append(
-                f"Section '{section_name}' has empty name property: {section.name}"
+                f"Section '{section_name}' has empty name property. "
+                f"Set its name to a label, such as '{section_name}'."
             )
             logger.warning(f"Section {section_name} has empty name property")
 
     # Verify metadata fields are complete
     if not song.title or not song.title.strip():
-        errors.append("Song title is missing or empty")
+        errors.append(
+            "Song title is missing or empty. Add a title in Edit song details."
+        )
         logger.warning("Missing song title")
 
     if not song.authors or all(not author.strip() for author in song.authors):
-        warnings.append("Song authors list is missing or empty")
+        warnings.append(
+            "Song authors list is missing or empty. "
+            "Add at least one author or songwriter in Edit song details."
+        )
         logger.info("Missing song authors")
 
     if not song.target_key or not song.target_key.strip():
-        warnings.append("Target key is missing or empty")
+        warnings.append(
+            "Target key is missing or empty. "
+            "Choose a key such as G, D, or Bb in Edit song details."
+        )
         logger.info("Missing target key")
 
     # Optional placeholder text checking
@@ -159,28 +188,39 @@ def check_for_placeholders(song: SongYAML) -> list[str]:
     """
     issues: list[str] = []
 
+    hint = "Replace draft markers like TODO, TBD, XXX, {...}, or [placeholder]"
+
     # Check title
     if contains_placeholder(song.title):
-        issues.append(f"Placeholder detected in title: '{song.title}'")
+        issues.append(
+            f"Placeholder detected in title: '{song.title}'. {hint} with the final title."
+        )
 
     # Check authors
     for author in song.authors:
         if contains_placeholder(author):
-            issues.append(f"Placeholder detected in author: '{author}'")
+            issues.append(
+                f"Placeholder detected in author: '{author}'. {hint} with the writer's name."
+            )
 
     # Check copyright
     if song.copyright and contains_placeholder(song.copyright):
-        issues.append(f"Placeholder detected in copyright: '{song.copyright}'")
+        issues.append(
+            f"Placeholder detected in copyright: '{song.copyright}'. {hint} with the copyright notice."
+        )
 
     # Check sections
     for section_name, section in song.sections.items():
         if contains_placeholder(section_name):
-            issues.append(f"Placeholder detected in section name: '{section_name}'")
+            issues.append(
+                f"Placeholder detected in section name: '{section_name}'. {hint} with the final section name."
+            )
 
         for line_idx, line in enumerate(section.lines):
             if contains_placeholder(line.text):
                 issues.append(
-                    f"Placeholder detected in section '{section_name}', line {line_idx + 1}: '{line.text}'"
+                    f"Placeholder detected in section '{section_name}', line {line_idx + 1}: "
+                    f"'{line.text}'. {hint} with the final lyric."
                 )
 
     return issues
@@ -209,7 +249,7 @@ def estimate_slide_overflow(song: SongYAML, style: str) -> list[OverflowWarning]
     """Estimate if any slides will overflow based on content length.
 
     Different styles have different capacity:
-    - practice: ~12 lines (includes metadata and song map)
+    - practice: ~12 lines (includes metadata and navigation strip)
     - performance: ~16 lines (minimal metadata)
     - simple: ~18 lines (no extras)
 
@@ -233,31 +273,72 @@ def estimate_slide_overflow(song: SongYAML, style: str) -> list[OverflowWarning]
 
     logger.debug(f"Estimating overflow for style '{style}' (max {max_lines} lines)")
 
+    occurrence_totals: dict[str, int] = {}
+    for section_name in song.arrangement:
+        if section_name in song.sections:
+            occurrence_totals[section_name] = (
+                occurrence_totals.get(section_name, 0) + 1
+            )
+    occurrence_seen: dict[str, int] = {}
+
     for section_name in song.arrangement:
         if section_name not in song.sections:
             # Skip invalid references (handled by validate_song)
             continue
 
         section = song.sections[section_name]
-        line_count = len(section.lines)
+        occurrence_seen[section_name] = occurrence_seen.get(section_name, 0) + 1
+        occurrence_number = occurrence_seen[section_name]
+        occurrence_total = occurrence_totals[section_name]
+        parts = split_section_lines(section.lines)
+        part_total = len(parts)
 
-        # Add extra lines for section notes if present
-        if section.notes:
-            line_count += len(section.notes)
+        for part_number, part_lines in enumerate(parts, start=1):
+            line_count = len(part_lines)
 
-        if line_count > max_lines:
-            suggestion = _generate_overflow_suggestion(section_name, line_count, max_lines)
-            warnings.append(
-                OverflowWarning(
-                    section_name=section_name,
-                    estimated_lines=line_count,
-                    max_lines=max_lines,
-                    suggestion=suggestion,
+            # Add extra lines for section notes and slide notes if present.
+            if section.notes:
+                line_count += len(section.notes)
+            line_count += len(
+                practice_notes_for_slide(
+                    song.practice_notes,
+                    section.name,
+                    part_number,
+                    occurrence_number,
+                    occurrence_total,
                 )
             )
-            logger.info(
-                f"Overflow warning: {section_name} has {line_count} lines (max {max_lines})"
-            )
+
+            if line_count > max_lines:
+                warning_name = section_name
+                if occurrence_total > 1 and part_total > 1:
+                    warning_name = (
+                        f"{section_name} (repeat {occurrence_number} of "
+                        f"{occurrence_total}, slide {part_number} of {part_total})"
+                    )
+                elif occurrence_total > 1:
+                    warning_name = (
+                        f"{section_name} (repeat {occurrence_number} of "
+                        f"{occurrence_total})"
+                    )
+                elif part_total > 1:
+                    warning_name = (
+                        f"{section_name} ({part_number} of {part_total})"
+                    )
+                suggestion = _generate_overflow_suggestion(
+                    warning_name, line_count, max_lines
+                )
+                warnings.append(
+                    OverflowWarning(
+                        section_name=warning_name,
+                        estimated_lines=line_count,
+                        max_lines=max_lines,
+                        suggestion=suggestion,
+                    )
+                )
+                logger.info(
+                    f"Overflow warning: {warning_name} has {line_count} lines (max {max_lines})"
+                )
 
     return warnings
 

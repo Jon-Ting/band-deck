@@ -63,7 +63,7 @@
         "string",
         "null"
       ],
-      "pattern": "^[0-9]+/[0-9]+$",
+      "pattern": "^([0-9]+/[0-9]+)?$",
       "description": "Time signature (e.g., '4/4', '6/8')"
     },
     "capo": {
@@ -215,7 +215,7 @@
     },
     "chordSymbol": {
       "type": "string",
-      "pattern": "^[A-G][b#]?(?:m(?:aj|in)?|dim|aug|sus[24]?|add[0-9]+)?(?:[b#]?[0-9]+)*(?:/[A-G][b#]?)?$",
+      "pattern": "^[A-G][b#]?(?:madd[0-9]+|m(?:aj|in)?|dim|aug|sus[24]?|add[0-9]+)?(?:[b#]?[0-9]+)*(?:/[A-G][b#]?)?$",
       "description": "Chord symbol (e.g., 'C', 'Bm', 'D/F#', 'Gsus4', 'Bm7b5', 'G7b9', 'G7b9#11', 'G7b9#11b13'). Authoring grammar lives in src.utils.chord_parser."
     }
   }

@@ -12,6 +12,8 @@ uv run python src/main.py
 
 The server starts at **http://localhost:5000** in debug mode (auto-reload on file changes).
 
+If the system `node` is older than 18 but Marp is installed in an `nvm` version directory, the app adds that Node.js 18+ directory to `PATH` for Marp calls. This keeps Marp working when `/usr/bin/node` is old.
+
 ---
 
 ## Requirements: Node.js & Marp CLI
@@ -22,8 +24,8 @@ Node.js application, so Node.js must be available on the host.
 
 | Component | Minimum version | Notes |
 | :-------- | :------------- | :---- |
-| Node.js   | 16.0.0         | Required by Marp CLI 3.x. Use `nvm install 16` if your distro ships older Node. |
-| Marp CLI  | 3.0.0          | Installed via `npm install -g @marp-team/marp-cli` |
+| Node.js   | 18.0.0         | Required by Marp CLI 4.x. Use `nvm install 20` if your distro ships older Node. |
+| Marp CLI  | 4.0.0          | Installed via `npm install -g @marp-team/marp-cli` (v3.x also works). |
 
 ### Install on Linux / macOS
 
@@ -88,7 +90,17 @@ app.run(host='0.0.0.0', port=5000, debug=False)
 
 ## Environment Variables
 
-Band-Deck does not currently use environment variables. If you need to externalize config, add a `.env` file and load it with `python-dotenv` (not currently a dependency).
+Band-Deck reads optional agent settings from the environment. AI is off by default.
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `BAND_DECK_AI_MODE` | `off` | `off`, `assist`, or `agent`. Unknown values fall back to `off`. |
+| `BAND_DECK_AI_BASE_URL` | unset | Base URL of an OpenAI-compatible API, for example `https://api.example.com/v1`. |
+| `BAND_DECK_AI_API_KEY` | unset | API key for the provider. Never commit this value. |
+| `BAND_DECK_AI_MODEL` | unset | Model name accepted by the provider. |
+| `BAND_DECK_AI_TIMEOUT` | `20` | Request timeout in seconds. |
+
+AI assist runs only when the mode is `assist` or `agent` and all three provider values are set. If a provider call fails, the run falls back to deterministic steps and records the reason. `BAND_DECK_AI_MODE=off` never makes a model call.
 
 ---
 

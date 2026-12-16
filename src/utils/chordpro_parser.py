@@ -48,6 +48,10 @@ class ChordProLine:
     text: str
     chords: list[ChordPosition]
 
+    def to_chordpro_text(self) -> str:
+        """Return this line as ChordPro bracket notation."""
+        return reconstruct_brackets(self)
+
 
 def tokenize_chordpro(raw_line: str) -> list[Token]:
     """Split ChordPro line into chord and text tokens.

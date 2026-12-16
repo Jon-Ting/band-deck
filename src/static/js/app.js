@@ -11,107 +11,136 @@ document.addEventListener('DOMContentLoaded', function() {
     const saveSlideButton = document.getElementById('save-slide-button');
     const savedSlidesContainer = document.getElementById('saved-slides-container');
     const savedSlidesList = document.getElementById('saved-slides-list');
-    const validationWarnings = document.getElementById('validation-warnings');
-    const validationWarningsList = document.getElementById('validation-warnings-list');
-    const validationErrors = document.getElementById('validation-errors');
-    const validationErrorsList = document.getElementById('validation-errors-list');
-    const overflowWarnings = document.getElementById('overflow-warnings');
-    const overflowWarningsList = document.getElementById('overflow-warnings-list');
-    const licensingReminders = document.getElementById('licensing-reminders');
-    const licensingRemindersList = document.getElementById('licensing-reminders-list');
+    const savedSlidesCount = document.getElementById('saved-slides-count');
+    const savedSlidesToolbar = document.getElementById('saved-slides-toolbar');
+    const savedPreviewDialog = document.getElementById('saved-slide-preview-dialog');
+    const savedPreviewTitle = document.getElementById('saved-slide-preview-title');
+    const savedPreviewStatus = document.getElementById('saved-slide-preview-status');
+    const savedPreviewBody = document.getElementById('saved-slide-preview-body');
+    const closeSavedPreviewButton = document.getElementById('close-saved-slide-preview');
+    const selectAllSlides = document.getElementById('select-all-slides');
+    const selectionStatus = document.getElementById('selection-status');
+    const compileSlidesButton = document.getElementById('compile-slides-button');
+    const loadingText = document.getElementById('loading-text');
+    const actionStatus = document.getElementById('action-status');
+    const errorMessageText = document.getElementById('error-message-text');
+    const dismissErrorButton = document.getElementById('dismiss-error');
+    const checksSummary = document.getElementById('checks-summary');
+    const checksStatus = document.getElementById('checks-status');
+    const dismissChecksButton = document.getElementById('dismiss-checks');
+    const agentForm = document.getElementById('agent-form');
+    const agentGoalInput = document.getElementById('agent-goal-input');
+    const agentRunButton = document.getElementById('agent-run-button');
+    const agentRunPanel = document.getElementById('agent-run-panel');
+    const agentRunStatus = document.getElementById('agent-run-status');
+    const agentRunMessage = document.getElementById('agent-run-message');
+    const agentRunSteps = document.getElementById('agent-run-steps');
+    const agentRunSources = document.getElementById('agent-run-sources');
+    const agentRunSourcesList = document.getElementById('agent-run-sources-list');
+    const agentRunReview = document.getElementById('agent-run-review');
+    const agentRunReviewList = document.getElementById('agent-run-review-list');
+    const agentPanel = document.getElementById('agent-panel');
+    const aiStatusLink = document.getElementById('ai-status');
+    const aiStatusLabel = document.getElementById('ai-status-label');
+    const agentAiNote = document.getElementById('agent-ai-note');
+    const agentAiNoteText = document.getElementById('agent-ai-note-text');
+    const checks = {
+        errors: {
+            group: document.getElementById('checks-errors-group'),
+            count: document.getElementById('checks-errors-count'),
+            list: document.getElementById('checks-errors-list'),
+        },
+        warnings: {
+            group: document.getElementById('checks-warnings-group'),
+            count: document.getElementById('checks-warnings-count'),
+            list: document.getElementById('checks-warnings-list'),
+        },
+        overflow: {
+            group: document.getElementById('checks-overflow-group'),
+            count: document.getElementById('checks-overflow-count'),
+            list: document.getElementById('checks-overflow-list'),
+        },
+        licensing: {
+            group: document.getElementById('checks-licensing-group'),
+            count: document.getElementById('checks-licensing-count'),
+            list: document.getElementById('checks-licensing-list'),
+        },
+    };
 
-    /**
-     * Wire up the dismiss buttons for the validation panels. Each panel can
-     * be hidden independently without affecting the others.
-     */
-    function wireValidationDismissButtons() {
-        const dismissPairs = [
-            ['dismiss-warnings', validationWarnings],
-            ['dismiss-overflow', overflowWarnings],
-            ['dismiss-licensing', licensingReminders],
-        ];
-        dismissPairs.forEach(([id, panel]) => {
-            if (!panel) { return; }
-            const button = document.getElementById(id);
-            if (button) {
-                button.addEventListener('click', () => { panel.hidden = true; });
-            }
+    // The error notice stays until the user closes it or a new search starts.
+    if (dismissErrorButton) {
+        dismissErrorButton.addEventListener('click', hideError);
+    }
+
+    // The checks summary collapses to one panel. Hide dismisses it until the
+    // next validation result arrives. New errors open it again.
+    let checksDismissed = false;
+    if (dismissChecksButton) {
+        dismissChecksButton.addEventListener('click', () => {
+            checksDismissed = true;
+            if (checksSummary) { checksSummary.hidden = true; }
         });
     }
-    wireValidationDismissButtons();
 
-    /**
-     * Render the structured validation result returned by /api/validate.
-     *
-     * The endpoint returns errors, warnings, overflow, and licensing as
-     * distinct arrays. Errors are rendered into a non-dismissible panel so
-     * the user is forced to acknowledge them before saving; warnings,
-     * overflow, and licensing reminders are dismissible alerts.
-     */
+    // One checks summary covers errors, warnings, overflow and licensing.
+    // Each group shows a count and opens on demand.
+    function setCheckGroup(key, items) {
+        const entry = checks[key];
+        if (!entry || !entry.group || !entry.list || !entry.count) { return; }
+        entry.count.textContent = String(items.length);
+        entry.list.replaceChildren();
+        items.forEach(item => {
+            const li = document.createElement('li');
+            li.textContent = typeof item === 'string'
+                ? item
+                : (item.message || JSON.stringify(item));
+            entry.list.appendChild(li);
+        });
+        entry.group.hidden = items.length === 0;
+    }
+
+    function overflowText(entry) {
+        const name = entry.section_name || 'Section';
+        const est = entry.estimated_lines;
+        const max = entry.max_lines;
+        const suggestion = entry.suggestion || '';
+        return `${name}: ${est} lines (max ${max}).${suggestion ? ' ' + suggestion : ''}`;
+    }
+
     function renderValidationResult(result) {
-        if (!result || typeof result !== 'object') { return; }
+        if (!result || typeof result !== 'object' || !checksSummary) { return; }
 
         const errors = Array.isArray(result.errors) ? result.errors : [];
         const warnings = Array.isArray(result.warnings) ? result.warnings : [];
         const overflow = Array.isArray(result.overflow) ? result.overflow : [];
         const licensing = Array.isArray(result.licensing_warnings) ? result.licensing_warnings : [];
 
-        renderList(validationErrors, validationErrorsList, errors, 'error-blocker');
-        renderList(validationWarnings, validationWarningsList, warnings, 'validation-warnings-item');
-        renderList(licensingReminders, licensingRemindersList, licensing, 'licensing-reminder');
+        setCheckGroup('errors', errors);
+        setCheckGroup('warnings', warnings);
+        setCheckGroup('overflow', overflow.map(overflowText));
+        setCheckGroup('licensing', licensing);
 
-        if (overflowWarnings && overflowWarningsList) {
-            if (overflow.length === 0) {
-                overflowWarnings.hidden = true;
-                overflowWarningsList.innerHTML = '';
-            } else {
-                overflowWarnings.hidden = false;
-                overflowWarningsList.innerHTML = '';
-                overflow.forEach(entry => {
-                    const li = document.createElement('li');
-                    const name = entry.section_name || '';
-                    const est = entry.estimated_lines;
-                    const max = entry.max_lines;
-                    const suggestion = entry.suggestion || '';
-                    const header = document.createElement('strong');
-                    header.textContent = `${name}: ${est} lines (max ${max}).`;
-                    li.appendChild(header);
-                    if (suggestion) {
-                        const body = document.createElement('span');
-                        body.textContent = ' ' + suggestion;
-                        li.appendChild(body);
-                    }
-                    overflowWarningsList.appendChild(li);
-                });
-            }
-        }
+        validationBlocked = errors.length > 0;
+        updateActionControls();
 
-        // Maintain backward compatibility for any caller still reading the
-        // single ``validationWarnings`` container.
-        if (validationWarnings && warnings.length === 0 && errors.length === 0) {
-            validationWarnings.hidden = true;
-        }
-    }
-
-    function renderList(panel, list, items, itemClass) {
-        if (!panel || !list) { return; }
-        if (!items || items.length === 0) {
-            panel.hidden = true;
-            list.innerHTML = '';
+        const total = errors.length + warnings.length + overflow.length + licensing.length;
+        if (total === 0) {
+            checksSummary.hidden = true;
             return;
         }
-        panel.hidden = false;
-        list.innerHTML = '';
-        items.forEach(item => {
-            const li = document.createElement('li');
-            if (typeof item === 'string') {
-                li.textContent = item;
-            } else {
-                li.textContent = item.message || JSON.stringify(item);
-            }
-            if (itemClass) { li.className = itemClass; }
-            list.appendChild(li);
-        });
+
+        // Errors always reopen the summary and the errors group.
+        if (errors.length > 0) {
+            checksDismissed = false;
+            if (checks.errors.group) { checks.errors.group.open = true; }
+        }
+
+        checksStatus.textContent = errors.length > 0
+            ? `${errors.length} error${errors.length === 1 ? '' : 's'} must be fixed before saving.`
+            : `${total} item${total === 1 ? '' : 's'} to review.`;
+        checksStatus.classList.toggle('is-error', errors.length > 0);
+        checksSummary.classList.toggle('is-blocking', errors.length > 0);
+        checksSummary.hidden = checksDismissed;
     }
 
     /**
@@ -145,6 +174,40 @@ document.addEventListener('DOMContentLoaded', function() {
     let slidePreview = null;
     let songEditor = null;
     let arrangementEditor = null;
+    let previewReady = false;
+    let validationBlocked = false;
+    let savedSlidesCache = [];
+    let compilingDeck = false;
+    let savedSlidePreview = null;
+    let savedPreviewRequestId = 0;
+    let currentStyle = 'practice';
+    let currentDisplayOptions = {
+        show_metadata: true,
+        font_size: 28,
+        max_lines_per_slide: 6,
+    };
+    const selectedSlideIds = new Set();
+
+    // Keep the host page and the other editor in sync. Both editors clone
+    // their copy of the song, so without this Save/Download and the next
+    // edit could overwrite each other's changes.
+    function syncSongData(source, song, style, displayOptions) {
+        if (!song) { return; }
+        currentSongData = song;
+        if (style) { currentStyle = style; }
+        if (source === 'song' && displayOptions) {
+            currentDisplayOptions = { ...currentDisplayOptions, ...displayOptions };
+            if (arrangementEditor && typeof arrangementEditor.setDisplayOptions === 'function') {
+                arrangementEditor.setDisplayOptions(currentDisplayOptions);
+            }
+        }
+        if (source !== 'song' && songEditor) {
+            songEditor.setSongData(song);
+        }
+        if (source !== 'arrangement' && arrangementEditor) {
+            arrangementEditor.setSongData(song);
+        }
+    }
 
     // Initialize SlidePreview and SongEditor components
     function initializeComponents() {
@@ -155,12 +218,22 @@ document.addEventListener('DOMContentLoaded', function() {
             songEditor = new SongEditor('song-editor', {
                 preview: slidePreview,
                 endpoint: '/api/regenerate',
+                // The checks summary is the only place that shows warnings.
+                showWarnings: false,
+                previewOptions: currentDisplayOptions,
+                onWarnings: (song, style) => refreshValidation(song, style),
+                onChange: (song, style, displayOptions) =>
+                    syncSongData('song', song, style, displayOptions),
             });
         }
         if (!arrangementEditor) {
             arrangementEditor = new ArrangementEditor('arrangement-editor', {
                 preview: slidePreview,
                 endpoint: '/api/regenerate',
+                showWarnings: false,
+                previewOptions: currentDisplayOptions,
+                onWarnings: (song, style) => refreshValidation(song, style),
+                onChange: (song, style) => syncSongData('arrangement', song, style),
             });
         }
     }
@@ -173,10 +246,11 @@ document.addEventListener('DOMContentLoaded', function() {
         downloadFormatSelect.addEventListener('change', function() {
             const format = this.value;
             const formatLabels = {
-                html: 'HTML Slide Deck',
+                html: 'HTML slide deck',
                 marp: 'Marp Markdown',
-                yaml: 'YAML Source',
+                yaml: 'YAML source',
                 pdf: 'PDF',
+                pptx: 'PowerPoint (PPTX)',
             };
             downloadButton.textContent = `Download ${formatLabels[format] || format.toUpperCase()}`;
         });
@@ -185,6 +259,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // Handle form submission
     searchForm.addEventListener('submit', function(e) {
         e.preventDefault();
+        if (loadingIndicator && !loadingIndicator.hidden) { return; }
         
         // Get form values
         const songName = document.getElementById('song-name').value.trim();
@@ -197,17 +272,24 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         
         // Hide error message if previously shown
-        errorMessage.style.display = 'none';
+        hideError();
+        checksDismissed = false;
+        if (checksSummary) { checksSummary.hidden = true; }
+        previewReady = false;
+        validationBlocked = false;
+        currentSongData = null;
+        updateActionControls();
         
         // Hide preview if previously shown
-        previewContainer.style.display = 'none';
+        previewContainer.hidden = true;
         
-        // Show loading indicator
-        loadingIndicator.style.display = 'block';
+        // Show loading indicator with the first step of the pipeline
+        setLoadingMessage('Searching for your song...');
+        loadingIndicator.hidden = false;
         
         // Disable search button during request
         searchButton.disabled = true;
-        searchButton.innerHTML = 'Searching...';
+        searchButton.textContent = 'Searching...';
         
         // Make API request to backend
         fetchSongData(songName, artistName, key);
@@ -215,7 +297,7 @@ document.addEventListener('DOMContentLoaded', function() {
     
     // Handle download button click
     if (downloadButton) {
-        downloadButton.addEventListener('click', function() {
+        downloadButton.addEventListener('click', async function() {
             if (!currentSongData) {
                 showError('No song data available for download');
                 return;
@@ -229,14 +311,17 @@ document.addEventListener('DOMContentLoaded', function() {
             downloadButton.textContent = 'Generating...';
             
             // New format downloads (HTML, Marp, YAML, PDF)
-            downloadFormat(format);
-            
-            // Reset button after a delay
-            setTimeout(() => {
-                downloadButton.disabled = false;
+            try {
+                await downloadFormat(format);
+            } finally {
+                updateActionControls();
                 downloadButton.textContent = originalText;
-            }, 2000);
+            }
         });
+    }
+
+    function setLoadingMessage(message) {
+        if (loadingText) { loadingText.textContent = message; }
     }
     
     // Function to fetch song data from backend
@@ -264,32 +349,29 @@ document.addEventListener('DOMContentLoaded', function() {
                 return response.json();
             })
             .then(data => {
-                // Hide loading indicator
-                loadingIndicator.style.display = 'none';
-                
-                // Enable search button
-                searchButton.disabled = false;
-                searchButton.innerHTML = 'Generate Slide';
-                
-                // Store current song data
+                // Store current song data. The search button stays disabled
+                // until the deck finishes rendering so two searches cannot race.
                 currentSongData = data;
+                setLoadingMessage('Building the song structure...');
                 
                 // Display preview
                 displayPreview(data);
             })
             .catch(error => {
                 // Hide loading indicator
-                loadingIndicator.style.display = 'none';
+                loadingIndicator.hidden = true;
                 
                 // Enable search button
                 searchButton.disabled = false;
-                searchButton.innerHTML = 'Generate Slide';
+                searchButton.textContent = 'Generate slides';
                 
                 // Show appropriate error message
+                setActionsEnabled(false);
                 if (error.message === 'Song not found') {
-                    showError(`We couldn't find "${songName}" ${artistName ? `by ${artistName}` : ''}. Please check the spelling or try another song.`);
+                    const artistPart = artistName ? ` by ${artistName}` : '';
+                    showError(`We could not find "${songName}"${artistPart}. Check the spelling, or try another song.`);
                 } else {
-                    showError('Sorry, something went wrong. Please try again later.');
+                    showError('Something went wrong. Please try again later.');
                 }
                 
                 console.error('Error:', error);
@@ -325,23 +407,25 @@ document.addEventListener('DOMContentLoaded', function() {
         .then(result => {
             const yamlSongData = (result && result.yaml) || {};
             currentSongData = yamlSongData;
+            setLoadingMessage('Rendering slides...');
 
-            // Request preview generation from backend
+            // Request preview generation from backend. The preview opens only
+            // after it renders, so a new search never shows the old deck.
             generatePreview(yamlSongData);
-
-            // Show preview container
-            previewContainer.style.display = 'block';
-            if (arrangementEditorContainer) {
-                arrangementEditorContainer.style.display = 'block';
-            }
-
-            // Scroll to preview
-            previewContainer.scrollIntoView({ behavior: 'smooth' });
         })
         .catch(error => {
+            loadingIndicator.hidden = true;
+            resetSearchButton();
+            setActionsEnabled(false);
             console.error('Song YAML conversion failed:', error);
             showError('Failed to prepare song for preview: ' + error.message);
         });
+    }
+
+    function resetSearchButton() {
+        if (!searchButton) { return; }
+        searchButton.disabled = false;
+        searchButton.textContent = 'Generate slides';
     }
 
     // Function to generate HTML preview via API
@@ -354,7 +438,8 @@ document.addEventListener('DOMContentLoaded', function() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 song: songData,
-                style: 'practice',
+                style: currentStyle,
+                options: currentDisplayOptions,
             }),
         })
         .then(response => {
@@ -364,16 +449,20 @@ document.addEventListener('DOMContentLoaded', function() {
             return response.json();
         })
         .then(result => {
+            loadingIndicator.hidden = true;
             if (result.error) {
+                resetSearchButton();
+                setActionsEnabled(false);
                 showError(result.error);
                 return;
             }
 
-            // Load HTML content into SlidePreview
+            // Load HTML content into SlidePreview. Warnings stay in the checks
+            // summary so they are not shown twice.
             if (result.html_content && slidePreview) {
                 slidePreview.loadPreview(result.html_content, {
                     slideCount: result.slide_count,
-                    warnings: result.warnings || [],
+                    warnings: [],
                 });
             }
 
@@ -387,36 +476,23 @@ document.addEventListener('DOMContentLoaded', function() {
                 arrangementEditor.setSongData(songData);
             }
 
-            // Display validation warnings at the top level
-            displayValidationWarnings(result.warnings || []);
-            // Hit the /api/validate endpoint so the structured panels
-            // (errors, overflow, licensing) reflect the most recent edit.
+            resetSearchButton();
+            setActionsEnabled(true);
+            previewContainer.hidden = false;
+            if (arrangementEditorContainer) {
+                arrangementEditorContainer.hidden = false;
+            }
+            previewContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            // One summary covers warnings, overflow and licensing.
             refreshValidation(songData, 'practice');
         })
         .catch(error => {
+            loadingIndicator.hidden = true;
+            resetSearchButton();
             console.error('Preview generation failed:', error);
+            setActionsEnabled(false);
             showError('Failed to generate preview: ' + error.message);
         });
-    }
-
-    // Function to display validation warnings
-    function displayValidationWarnings(warnings) {
-        if (!validationWarnings || !validationWarningsList) {
-            return;
-        }
-        
-        if (!warnings || warnings.length === 0) {
-            validationWarnings.hidden = true;
-            return;
-        }
-
-        validationWarningsList.innerHTML = '';
-        warnings.forEach(warning => {
-            const li = document.createElement('li');
-            li.textContent = warning;
-            validationWarningsList.appendChild(li);
-        });
-        validationWarnings.hidden = false;
     }
 
     // Function to download specific format
@@ -427,23 +503,8 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         try {
-            if (format === 'html') {
-                // Download HTML from preview
-                if (slidePreview && slidePreview.htmlContent) {
-                    const blob = new Blob([slidePreview.htmlContent], { type: 'text/html' });
-                    const url = window.URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = `${currentSongData.title || 'song'}.html`;
-                    document.body.appendChild(a);
-                    a.click();
-                    document.body.removeChild(a);
-                    window.URL.revokeObjectURL(url);
-                } else {
-                    showError('HTML preview not available');
-                }
-            } else if (format === 'yaml') {
-                // Download YAML source
+            if (format === 'yaml') {
+                // Download YAML source from the current editor state.
                 const yamlContent = convertToYAMLString(currentSongData);
                 const blob = new Blob([yamlContent], { type: 'text/yaml' });
                 const url = window.URL.createObjectURL(blob);
@@ -454,22 +515,33 @@ document.addEventListener('DOMContentLoaded', function() {
                 a.click();
                 document.body.removeChild(a);
                 window.URL.revokeObjectURL(url);
-            } else if (format === 'marp' || format === 'pdf') {
-                // Request server-side download for Marp and PDF
+            } else if (format === 'html' || format === 'marp' || format === 'pdf' || format === 'pptx') {
+                // Render server-side from the current editor state so the
+                // file always matches the latest edits and display options.
                 const response = await fetch(`/api/download/${format}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         song: currentSongData,
-                        style: songEditor?.style || 'practice',
+                        style: currentStyle || 'practice',
+                        options: currentDisplayOptions,
                     }),
                 });
 
                 if (!response.ok) {
-                    throw new Error(`Failed to generate ${format.toUpperCase()} file`);
+                    let message = `Failed to generate ${format.toUpperCase()} file`;
+                    try {
+                        const body = await response.json();
+                        if (body && body.error) { message = body.error; }
+                    } catch (_) {
+                        // Non-JSON error response; keep the generic message.
+                    }
+                    throw new Error(message);
                 }
 
-                // Download the file
+                // Download the file. The Marp markdown source uses
+                // ``.md`` rather than ``.marp.md`` so the dropdown label
+                // reads naturally when downloaded locally.
                 const blob = await response.blob();
                 const url = window.URL.createObjectURL(blob);
                 const a = document.createElement('a');
@@ -525,6 +597,13 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         }
 
+        if (songData.section_repeats && Object.keys(songData.section_repeats).length > 0) {
+            yaml += '\nsection_repeats:\n';
+            Object.entries(songData.section_repeats).forEach(([section, count]) => {
+                yaml += `  ${section}: ${count}\n`;
+            });
+        }
+
         if (songData.sections) {
             yaml += '\nsections:\n';
             Object.entries(songData.sections).forEach(([name, section]) => {
@@ -557,9 +636,36 @@ document.addEventListener('DOMContentLoaded', function() {
     
     // Function to show error message
     function showError(message) {
-        errorMessage.innerHTML = `<p>${message}</p>`;
-        errorMessage.style.display = 'block';
-        errorMessage.scrollIntoView({ behavior: 'smooth' });
+        errorMessageText.textContent = message;
+        errorMessage.hidden = false;
+        errorMessage.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function hideError() {
+        if (errorMessage) { errorMessage.hidden = true; }
+    }
+
+    // Download and Save stay locked until a deck exists and validation has
+    // no blocking errors.
+    function setActionsEnabled(enabled) {
+        previewReady = Boolean(enabled);
+        updateActionControls();
+    }
+
+    function updateActionControls() {
+        const blocked = previewReady && validationBlocked;
+        const enabled = previewReady && !validationBlocked;
+        if (downloadButton) { downloadButton.disabled = !enabled; }
+        if (saveSlideButton) { saveSlideButton.disabled = !enabled; }
+        if (actionStatus) {
+            if (blocked) {
+                actionStatus.textContent = 'Fix the errors in Checks before you download or save.';
+                actionStatus.hidden = false;
+            } else {
+                actionStatus.textContent = '';
+                actionStatus.hidden = true;
+            }
+        }
     }
 
     // Save Slide button handler
@@ -569,21 +675,42 @@ document.addEventListener('DOMContentLoaded', function() {
                 showError('No song data available to save');
                 return;
             }
+            hideError();
+            const saveButtonText = saveSlideButton.textContent;
+            saveSlideButton.disabled = true;
+            saveSlideButton.textContent = 'Saving...';
+            const savePayload = {
+                ...currentSongData,
+                // /api/save_slide reads the display metadata from these keys,
+                // while generated SongYAML stores them as title/authors/target_key.
+                search_name: currentSongData.title || currentSongData.search_name || '',
+                artist: currentSongData.artist
+                    || (Array.isArray(currentSongData.authors) ? currentSongData.authors.join(', ') : ''),
+                key: currentSongData.key || currentSongData.target_key || '',
+                style: currentStyle || 'practice',
+                display_options: { ...currentDisplayOptions },
+            };
             fetch('/api/save_slide', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(currentSongData)
+                body: JSON.stringify(savePayload)
             })
-            .then(response => response.json())
-            .then(data => {
-                if (data.error) {
-                    showError(data.error);
-                } else {
-                    showSuccess('Slide saved!');
-                    loadSavedSlides();
+            .then(async response => {
+                const data = await response.json();
+                if (!response.ok || data.error) {
+                    throw new Error(data.error || 'Failed to save slide.');
                 }
+                return data;
             })
-            .catch(() => showError('Failed to save slide.'));
+            .then(() => {
+                showSuccess('Slide saved to your library.');
+                loadSavedSlides();
+            })
+            .catch(error => showError(error.message || 'Failed to save slide.'))
+            .finally(() => {
+                saveSlideButton.textContent = saveButtonText;
+                updateActionControls();
+            });
         });
     }
 
@@ -594,69 +721,617 @@ document.addEventListener('DOMContentLoaded', function() {
     // Load and render saved slides
     function loadSavedSlides() {
         fetch('/api/saved_slides')
-            .then(response => response.json())
-            .then(data => renderSavedSlides(data))
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('Failed to load saved slides');
+                }
+                return response.json();
+            })
+            .then(data => renderSavedSlides(Array.isArray(data) ? data : []))
             .catch(() => {
-                savedSlidesList.innerHTML = '<p>Could not load saved slides.</p>';
+                if (!savedSlidesList) { return; }
+                const message = document.createElement('p');
+                message.className = 'saved-slides__empty';
+                message.textContent = 'Could not load saved slides. Reload the page to try again.';
+                savedSlidesList.replaceChildren(message);
             });
+    }
+
+    function openSavedSlidePreview(slideId, title) {
+        if (!savedPreviewDialog) { return; }
+        const requestId = ++savedPreviewRequestId;
+
+        if (savedPreviewTitle) {
+            savedPreviewTitle.textContent = title || 'Saved slide preview';
+        }
+        if (savedPreviewStatus) {
+            savedPreviewStatus.textContent = 'Loading preview...';
+            savedPreviewStatus.classList.remove('is-error');
+            savedPreviewStatus.hidden = false;
+        }
+        if (savedPreviewBody) { savedPreviewBody.hidden = true; }
+
+        if (typeof savedPreviewDialog.showModal === 'function') {
+            if (!savedPreviewDialog.open) { savedPreviewDialog.showModal(); }
+        } else {
+            savedPreviewDialog.setAttribute('open', '');
+        }
+
+        fetch(`/api/saved_slide/${encodeURIComponent(slideId)}/preview`)
+            .then(async response => {
+                let data = null;
+                try {
+                    data = await response.json();
+                } catch (_) {
+                    data = null;
+                }
+                return { ok: response.ok, data };
+            })
+            .then(({ ok, data }) => {
+                if (requestId !== savedPreviewRequestId) { return; }
+                if (!ok || !data || data.error || !data.html_content) {
+                    throw new Error((data && data.error) || 'Failed to load preview.');
+                }
+                if (savedPreviewBody) { savedPreviewBody.hidden = false; }
+                if (savedPreviewStatus) {
+                    savedPreviewStatus.hidden = true;
+                    savedPreviewStatus.textContent = '';
+                }
+                if (!savedSlidePreview) {
+                    savedSlidePreview = new SlidePreview('saved-slide-preview-body');
+                }
+                savedSlidePreview.loadHtml(data.html_content, {
+                    slideCount: data.slide_count,
+                    warnings: Array.isArray(data.warnings) ? data.warnings : [],
+                });
+            })
+            .catch(error => {
+                if (requestId !== savedPreviewRequestId) { return; }
+                if (savedPreviewBody) { savedPreviewBody.hidden = true; }
+                if (savedPreviewStatus) {
+                    savedPreviewStatus.textContent = error.message || 'Failed to load preview.';
+                    savedPreviewStatus.classList.add('is-error');
+                    savedPreviewStatus.hidden = false;
+                }
+            });
+    }
+
+    function closeSavedSlidePreview() {
+        if (!savedPreviewDialog) { return; }
+        if (typeof savedPreviewDialog.close === 'function') {
+            if (savedPreviewDialog.open) { savedPreviewDialog.close(); }
+        } else {
+            savedPreviewDialog.removeAttribute('open');
+        }
+    }
+
+    if (closeSavedPreviewButton) {
+        closeSavedPreviewButton.addEventListener('click', closeSavedSlidePreview);
+    }
+    if (savedPreviewDialog) {
+        savedPreviewDialog.addEventListener('close', () => {
+            savedPreviewRequestId += 1;
+            if (savedSlidePreview && savedSlidePreview.fullscreenMode) {
+                savedSlidePreview.toggleFullscreen(false).catch(() => {});
+            }
+        });
+    }
+
+    function formatSavedDate(iso) {
+        if (!iso) { return ''; }
+        const date = new Date(iso);
+        if (Number.isNaN(date.getTime())) { return ''; }
+        return date.toLocaleDateString(undefined, {
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric',
+        });
+    }
+
+    function updateSavedSelectionUI() {
+        const knownIds = new Set(savedSlidesCache.map(slide => slide.id));
+        [...selectedSlideIds].forEach(id => {
+            if (!knownIds.has(id)) { selectedSlideIds.delete(id); }
+        });
+        const total = savedSlidesCache.length;
+        const selected = selectedSlideIds.size;
+
+        if (savedSlidesCount) {
+            savedSlidesCount.textContent = String(total);
+            savedSlidesCount.hidden = total === 0;
+        }
+        if (savedSlidesToolbar) {
+            savedSlidesToolbar.hidden = total === 0;
+        }
+        if (selectionStatus) {
+            selectionStatus.textContent = `${selected} selected`;
+        }
+        if (selectAllSlides) {
+            selectAllSlides.disabled = total === 0;
+            selectAllSlides.checked = total > 0 && selected === total;
+            selectAllSlides.indeterminate = selected > 0 && selected < total;
+        }
+        if (compileSlidesButton) {
+            compileSlidesButton.disabled = compilingDeck || selected === 0;
+            if (compilingDeck) {
+                compileSlidesButton.textContent = 'Compiling deck...';
+            } else if (selected > 0) {
+                compileSlidesButton.textContent = `Compile ${selected} slide${selected === 1 ? '' : 's'} into one deck`;
+            } else {
+                compileSlidesButton.textContent = 'Compile selected deck';
+            }
+            compileSlidesButton.title = 'Slides are combined in the order shown (newest first).';
+        }
     }
 
     function renderSavedSlides(slides) {
-        if (!slides.length) {
-            savedSlidesList.innerHTML = '<p>No saved slides yet.</p>';
+        if (!savedSlidesList) { return; }
+        const sorted = [...slides].sort((a, b) => {
+            const timeA = Date.parse(a.created_at || '') || 0;
+            const timeB = Date.parse(b.created_at || '') || 0;
+            return timeB - timeA;
+        });
+        savedSlidesCache = sorted;
+        updateSavedSelectionUI();
+
+        if (!sorted.length) {
+            const empty = document.createElement('p');
+            empty.className = 'saved-slides__empty';
+            empty.textContent = 'No saved slides yet. Generate a song, then select Save slide to keep it here.';
+            savedSlidesList.replaceChildren(empty);
             return;
         }
-        let html = '<table class="saved-slides-table"><thead><tr><th>Title</th><th>Artist</th><th>Key</th><th>Actions</th></tr></thead><tbody>';
-        slides.forEach(slide => {
-            html += `<tr>
-                <td>${slide.title || ''}</td>
-                <td>${slide.artist || ''}</td>
-                <td>${slide.key || ''}</td>
-                <td>
-                    <button class="download-saved-slide" data-id="${slide.id}">Download</button>
-                    <button class="delete-saved-slide" data-id="${slide.id}">Delete</button>
-                </td>
-            </tr>`;
-        });
-        html += '</tbody></table>';
-        savedSlidesList.innerHTML = html;
-        // Add event listeners for download and delete
-        document.querySelectorAll('.download-saved-slide').forEach(btn => {
-            btn.addEventListener('click', function() {
-                const id = this.getAttribute('data-id');
-                window.open(`/api/saved_slide/${id}`);
+
+        const formatLabels = {
+            html: 'HTML',
+            marp: 'Marp',
+            yaml: 'YAML',
+            pptx: 'PPTX',
+            pdf: 'PDF',
+        };
+        const list = document.createElement('ul');
+        list.className = 'saved-slides-list';
+
+        sorted.forEach(slide => {
+            const slideId = String(slide.id || '');
+            const title = slide.title || 'Untitled';
+            const card = document.createElement('li');
+            card.className = 'saved-slide-card';
+            card.dataset.id = slideId;
+
+            const checkLabel = document.createElement('label');
+            checkLabel.className = 'saved-slide-card__check';
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.className = 'select-saved-slide';
+            checkbox.checked = selectedSlideIds.has(slideId);
+            checkbox.setAttribute('aria-label', `Select ${title} for the combined deck`);
+            checkbox.addEventListener('change', () => {
+                if (checkbox.checked) {
+                    selectedSlideIds.add(slideId);
+                } else {
+                    selectedSlideIds.delete(slideId);
+                }
+                updateSavedSelectionUI();
             });
-        });
-        document.querySelectorAll('.delete-saved-slide').forEach(btn => {
-            btn.addEventListener('click', function() {
-                const id = this.getAttribute('data-id');
-                fetch(`/api/saved_slide/${id}`, { method: 'DELETE' })
-                    .then(response => response.json())
-                    .then(data => {
-                        if (data.success) {
+            checkLabel.appendChild(checkbox);
+            card.appendChild(checkLabel);
+
+            const info = document.createElement('div');
+            info.className = 'saved-slide-card__info';
+            const heading = document.createElement('h3');
+            heading.className = 'saved-slide-card__title';
+            heading.textContent = title;
+            const meta = document.createElement('p');
+            meta.className = 'saved-slide-card__meta';
+            const metaParts = [];
+            if (slide.artist) { metaParts.push(slide.artist); }
+            if (slide.key) { metaParts.push(`Key: ${slide.key}`); }
+            const savedDate = formatSavedDate(slide.created_at);
+            if (savedDate) { metaParts.push(`Saved ${savedDate}`); }
+            meta.textContent = metaParts.length ? metaParts.join(' · ') : 'No extra details';
+            info.append(heading, meta);
+            card.appendChild(info);
+
+            const actions = document.createElement('div');
+            actions.className = 'saved-slide-card__actions';
+
+            const previewBtn = document.createElement('button');
+            previewBtn.type = 'button';
+            previewBtn.className = 'preview-saved-slide';
+            previewBtn.textContent = 'Preview';
+            previewBtn.dataset.id = slideId;
+            previewBtn.setAttribute('aria-label', `Preview ${title}`);
+            previewBtn.addEventListener('click', () => openSavedSlidePreview(slideId, title));
+
+            const formatSelect = document.createElement('select');
+            formatSelect.className = 'download-saved-slide-format';
+            formatSelect.setAttribute('aria-label', `Download format for ${title}`);
+            const availableFormats = Object.keys(slide.filenames || {});
+            (availableFormats.length ? availableFormats : ['html']).forEach(fmt => {
+                const option = document.createElement('option');
+                option.value = fmt;
+                option.textContent = formatLabels[fmt] || String(fmt).toUpperCase();
+                formatSelect.appendChild(option);
+            });
+
+            const downloadBtn = document.createElement('button');
+            downloadBtn.type = 'button';
+            downloadBtn.className = 'download-saved-slide';
+            downloadBtn.textContent = 'Download';
+            downloadBtn.dataset.id = slideId;
+            downloadBtn.addEventListener('click', () => {
+                const format = formatSelect.value || 'html';
+                const link = document.createElement('a');
+                link.href = `/api/saved_slide/${encodeURIComponent(slideId)}/download/${encodeURIComponent(format)}`;
+                link.rel = 'noopener';
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+            });
+
+            const deleteBtn = document.createElement('button');
+            deleteBtn.type = 'button';
+            deleteBtn.className = 'delete-saved-slide';
+            deleteBtn.textContent = 'Delete';
+            deleteBtn.dataset.id = slideId;
+            deleteBtn.addEventListener('click', () => {
+                const confirmed = typeof window.confirm === 'function'
+                    ? window.confirm(`Delete "${title}"? This cannot be undone.`)
+                    : true;
+                if (!confirmed) { return; }
+                deleteBtn.disabled = true;
+                fetch(`/api/saved_slide/${encodeURIComponent(slideId)}`, { method: 'DELETE' })
+                    .then(response => response.json().then(data => ({ ok: response.ok, data })))
+                    .then(({ ok, data }) => {
+                        if (ok && data.success) {
+                            selectedSlideIds.delete(slideId);
                             showSuccess('Slide deleted.');
                             loadSavedSlides();
                         } else {
+                            deleteBtn.disabled = false;
                             showError(data.error || 'Failed to delete slide.');
                         }
                     })
-                    .catch(() => showError('Failed to delete slide.'));
+                    .catch(() => {
+                        deleteBtn.disabled = false;
+                        showError('Failed to delete slide.');
+                    });
             });
+
+            actions.append(previewBtn, formatSelect, downloadBtn, deleteBtn);
+            card.appendChild(actions);
+            list.appendChild(card);
+        });
+
+        savedSlidesList.replaceChildren(list);
+    }
+
+    if (selectAllSlides) {
+        selectAllSlides.addEventListener('change', () => {
+            if (selectAllSlides.checked) {
+                savedSlidesCache.forEach(slide => selectedSlideIds.add(slide.id));
+            } else {
+                selectedSlideIds.clear();
+            }
+            renderSavedSlides(savedSlidesCache);
         });
     }
 
-    // Show success message
-    function showSuccess(message) {
-        let msg = document.getElementById('success-message');
-        if (!msg) {
-            msg = document.createElement('div');
-            msg.id = 'success-message';
-            msg.className = 'success-message';
-            document.body.prepend(msg);
+    if (compileSlidesButton) {
+        compileSlidesButton.addEventListener('click', async () => {
+            if (compilingDeck) { return; }
+            const orderedIds = savedSlidesCache
+                .filter(slide => selectedSlideIds.has(slide.id))
+                .map(slide => slide.id);
+            if (!orderedIds.length) { return; }
+
+            compilingDeck = true;
+            updateSavedSelectionUI();
+            try {
+                const response = await fetch('/api/compile', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ slide_ids: orderedIds }),
+                });
+                if (!response.ok) {
+                    let message = 'Failed to build the combined deck.';
+                    try {
+                        const errorBody = await response.json();
+                        if (errorBody && errorBody.error) { message = errorBody.error; }
+                    } catch (_) {
+                        // The response was not JSON; keep the generic message.
+                    }
+                    throw new Error(message);
+                }
+                const blob = await response.blob();
+                const url = window.URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = 'Compiled_Slide_Deck.html';
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                window.URL.revokeObjectURL(url);
+                showSuccess(`Combined deck downloaded (${orderedIds.length} slide${orderedIds.length === 1 ? '' : 's'}).`);
+            } catch (error) {
+                showError(error.message || 'Failed to build the combined deck.');
+            } finally {
+                compilingDeck = false;
+                updateSavedSelectionUI();
+            }
+        });
+    }
+
+    const AI_STATUS_LABELS = {
+        ready: 'AI: on',
+        mode_off: 'AI: off',
+        provider_not_configured: 'AI: off',
+    };
+    const AI_OFF_REASONS = new Set(['mode_off', 'provider_not_configured']);
+    const AI_STATUS_UNKNOWN = {
+        label: 'AI: unknown',
+        message: 'AI status is unknown. The app could not check whether AI is available. It still uses built-in steps for goals.',
+    };
+
+    function renderAiStatus(status) {
+        let key = 'unknown';
+        if (status && status.available === true && status.reason === 'ready') {
+            key = 'ready';
+        } else if (status && status.available === false && AI_OFF_REASONS.has(status.reason)) {
+            key = status.reason;
         }
-        msg.innerHTML = `<p>${message}</p>`;
-        msg.style.display = 'block';
-        setTimeout(() => { msg.style.display = 'none'; }, 2000);
+        const known = key !== 'unknown';
+        const label = known ? AI_STATUS_LABELS[key] : AI_STATUS_UNKNOWN.label;
+        const message = known && typeof status.message === 'string' && status.message
+            ? status.message
+            : AI_STATUS_UNKNOWN.message;
+        const state = key === 'ready' ? 'on' : (known ? 'off' : 'unknown');
+        if (aiStatusLink) {
+            aiStatusLink.dataset.state = state;
+            aiStatusLink.title = 'Open Plan with a goal to see AI status details.';
+            aiStatusLink.setAttribute('aria-label', `${label}. Open Plan with a goal to see details.`);
+        }
+        if (aiStatusLabel) { aiStatusLabel.textContent = label; }
+        if (agentAiNote) { agentAiNote.dataset.state = state; }
+        if (agentAiNoteText) { agentAiNoteText.textContent = message; }
+    }
+
+    function loadAiStatus() {
+        fetch('/api/ai/status')
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('Failed to check AI status');
+                }
+                return response.json();
+            })
+            .then(renderAiStatus)
+            .catch(error => {
+                console.error('AI status check failed:', error);
+                renderAiStatus(null);
+            });
+    }
+
+    if (aiStatusLink && agentPanel) {
+        aiStatusLink.addEventListener('click', () => {
+            agentPanel.open = true;
+        });
+    }
+
+    loadAiStatus();
+
+    function agentSourceLabel(source) {
+        const labels = {
+            'deterministic': 'Deterministic',
+            'deterministic-fallback': 'Fallback (deterministic)',
+            'ai-assist': 'AI assist',
+        };
+        return labels[source] || source || 'Deterministic';
+    }
+
+    function agentStatusLabel(status) {
+        const labels = {
+            'planned': 'Plan ready',
+            'running': 'Running...',
+            'awaiting_approval': 'Ready to review',
+            'needs_review': 'Needs review',
+            'needs_input': 'More information needed',
+            'failed': 'Could not finish',
+            'completed': 'Done',
+        };
+        return labels[status] || String(status || 'unknown').replace(/_/g, ' ');
+    }
+
+    function appendTextItem(list, text) {
+        const li = document.createElement('li');
+        li.textContent = text;
+        list.appendChild(li);
+    }
+
+    function renderAgentRun(payload) {
+        if (!agentRunPanel || !payload) { return; }
+        agentRunPanel.hidden = false;
+
+        if (agentRunStatus) {
+            agentRunStatus.textContent = agentStatusLabel(payload.status);
+        }
+
+        if (agentRunMessage) {
+            const messages = [];
+            if (payload.error) { messages.push(payload.error); }
+            if (payload.fallback_reason) { messages.push(payload.fallback_reason); }
+            if (Array.isArray(payload.questions)) {
+                payload.questions.forEach(question => {
+                    if (question && question.question) { messages.push(question.question); }
+                });
+            }
+            if (messages.length) {
+                agentRunMessage.textContent = messages.join(' ');
+                agentRunMessage.classList.toggle('is-error', payload.status === 'failed');
+                agentRunMessage.hidden = false;
+            } else {
+                agentRunMessage.hidden = true;
+                agentRunMessage.textContent = '';
+            }
+        }
+
+        if (agentRunSteps) {
+            agentRunSteps.replaceChildren();
+            (payload.steps || []).forEach(step => {
+                const li = document.createElement('li');
+                li.className = 'agent-step';
+                const head = document.createElement('div');
+                head.className = 'agent-step__head';
+                const name = document.createElement('strong');
+                name.textContent = step.skill || 'step';
+                const status = document.createElement('span');
+                status.className = `agent-badge agent-badge--${step.status || 'planned'}`;
+                status.textContent = String(step.status || 'planned').replace(/_/g, ' ');
+                head.append(name, status);
+                li.appendChild(head);
+
+                const sourceValue = (step.result && step.result.source) || step.source || 'deterministic';
+                const source = document.createElement('span');
+                source.className = `agent-source agent-source--${sourceValue}`;
+                source.textContent = agentSourceLabel(sourceValue);
+                li.appendChild(source);
+
+                if (step.reason) {
+                    const reason = document.createElement('p');
+                    reason.className = 'agent-step__reason';
+                    reason.textContent = step.reason;
+                    li.appendChild(reason);
+                }
+                if (step.status === 'failed' && step.result && step.result.error) {
+                    const error = document.createElement('p');
+                    error.className = 'agent-step__reason';
+                    error.textContent = step.result.error;
+                    li.appendChild(error);
+                }
+                agentRunSteps.appendChild(li);
+            });
+        }
+
+        const artefacts = payload.artefacts || {};
+        if (agentRunSources && agentRunSourcesList) {
+            agentRunSourcesList.replaceChildren();
+            const sourceTexts = [];
+            const sources = artefacts.sources || {};
+            Object.values(sources).forEach(records => {
+                if (!Array.isArray(records)) { return; }
+                records.forEach(record => {
+                    if (typeof record === 'string' && record) {
+                        sourceTexts.push(record);
+                    } else if (record && record.label) {
+                        sourceTexts.push(record.url ? `${record.label}: ${record.url}` : record.label);
+                    }
+                });
+            });
+            [...new Set(sourceTexts)].forEach(text => appendTextItem(agentRunSourcesList, text));
+            agentRunSources.hidden = sourceTexts.length === 0;
+        }
+
+        if (agentRunReview && agentRunReviewList) {
+            agentRunReviewList.replaceChildren();
+            const reviewItems = Array.isArray(artefacts.review_items)
+                ? artefacts.review_items
+                : (artefacts.validation && artefacts.validation.review_items) || [];
+            reviewItems.forEach(item => appendTextItem(agentRunReviewList, String(item)));
+            agentRunReview.hidden = reviewItems.length === 0;
+        }
+
+        if (artefacts.song_yaml && artefacts.html_content &&
+            (payload.status === 'awaiting_approval' || payload.status === 'needs_review')) {
+            initializeComponents();
+            currentSongData = artefacts.song_yaml;
+            if (slidePreview) {
+                slidePreview.loadPreview(artefacts.html_content, {
+                    slideCount: artefacts.slide_count,
+                    warnings: [],
+                });
+            }
+            if (songEditor) { songEditor.setSongData(artefacts.song_yaml); }
+            if (arrangementEditor) { arrangementEditor.setSongData(artefacts.song_yaml); }
+            previewContainer.hidden = false;
+            if (arrangementEditorContainer) { arrangementEditorContainer.hidden = false; }
+            validationBlocked = false;
+            setActionsEnabled(payload.status === 'awaiting_approval');
+            if (artefacts.validation) { renderValidationResult(artefacts.validation); }
+            previewContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    }
+
+    if (agentForm) {
+        agentForm.addEventListener('submit', async function(event) {
+            event.preventDefault();
+            const goalText = agentGoalInput ? agentGoalInput.value.trim() : '';
+            if (!goalText) {
+                showError('Please enter a goal');
+                return;
+            }
+            hideError();
+            if (agentRunPanel) {
+                agentRunPanel.hidden = false;
+                if (agentRunStatus) { agentRunStatus.textContent = 'running...'; }
+                if (agentRunMessage) { agentRunMessage.hidden = true; }
+                if (agentRunSteps) { agentRunSteps.replaceChildren(); }
+                if (agentRunSources) { agentRunSources.hidden = true; }
+                if (agentRunReview) { agentRunReview.hidden = true; }
+            }
+            if (agentRunButton) {
+                agentRunButton.disabled = true;
+                agentRunButton.textContent = 'Running...';
+            }
+            try {
+                const response = await fetch('/api/agent/runs', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ goal: 'G1', request: { text: goalText } }),
+                });
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+                const payload = await response.json();
+                renderAgentRun(payload);
+            } catch (error) {
+                console.error('Agent run failed:', error);
+                showError(`Failed to run goal: ${error.message}`);
+                if (agentRunStatus) {
+                    agentRunStatus.textContent = 'failed';
+                }
+            } finally {
+                if (agentRunButton) {
+                    agentRunButton.disabled = false;
+                    agentRunButton.textContent = 'Run goal';
+                }
+            }
+        });
+    }
+
+    // Toast notifications stay visible wherever the user is scrolled.
+    function showToast(message, variant = 'info') {
+        const region = document.getElementById('toast-region');
+        if (!region) { return; }
+        const toast = document.createElement('div');
+        toast.className = `toast toast--${variant}`;
+        const text = document.createElement('span');
+        text.textContent = message;
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'toast__close';
+        close.setAttribute('aria-label', 'Dismiss notification');
+        close.textContent = '×';
+        const remove = () => {
+            if (toast.parentNode === region) { region.removeChild(toast); }
+        };
+        close.addEventListener('click', remove);
+        toast.append(text, close);
+        region.appendChild(toast);
+        setTimeout(remove, 4000);
+    }
+
+    function showSuccess(message) {
+        showToast(message, 'success');
     }
 
     // Cleanup Temporary Files button handler
@@ -664,12 +1339,12 @@ document.addEventListener('DOMContentLoaded', function() {
     if (cleanupButton) {
         cleanupButton.addEventListener('click', function() {
             cleanupButton.disabled = true;
-            cleanupButton.innerHTML = 'Cleaning...';
+            cleanupButton.textContent = 'Cleaning...';
             fetch('/api/clear_temp_files', { method: 'POST' })
                 .then(response => response.json())
                 .then(data => {
                     if (data.success) {
-                        showSuccess('Temporary files cleaned up!');
+                        showSuccess('Temporary files cleaned up.');
                         loadSavedSlides();
                     } else {
                         showError(data.error || 'Failed to clean up temporary files.');
@@ -678,7 +1353,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 .catch(() => showError('Failed to clean up temporary files.'))
                 .finally(() => {
                     cleanupButton.disabled = false;
-                    cleanupButton.innerHTML = 'Cleanup Temporary Files';
+                    cleanupButton.textContent = 'Clean up temporary files';
                 });
         });
     }
