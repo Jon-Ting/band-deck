@@ -302,7 +302,7 @@ Phase 5 needs fixed product measures, protection against instructions in scraped
 - Add a retry rule to `OpenAICompatibleProvider`: one retry by default (`BAND_DECK_AI_RETRIES`, default `1`) for a failed request or invalid JSON. Final failures still become a per-step deterministic fallback.
 - Add `MeteredProvider` in `src/agents/llm.py`. It counts AI calls, prompt and completion tokens, latency, and estimated cost, and enforces `BAND_DECK_AI_MAX_CALLS` and `BAND_DECK_AI_MAX_COST_USD`. Token counts come from provider usage when present; otherwise they use a simple character estimate. Prices come from `BAND_DECK_AI_PRICE_INPUT_PER_1K` and `BAND_DECK_AI_PRICE_OUTPUT_PER_1K`.
 - Enforce plan and run limits in `runtime.py`: `BAND_DECK_AGENT_MAX_STEPS` and `BAND_DECK_AGENT_MAX_SECONDS`. A plan that is too long, or a run that runs out of time, stops with a clear error before the next side effect. Run records store `limits` and `metrics` (`elapsed_ms`, `step_count`, `executed_steps`, `ai_steps`, `fallback_steps`, `llm_calls`, token counts, `estimated_cost_usd`, and `llm_latency_ms`).
-- Add `src/agents/eval_fixtures.json` (fixed offline G1 song requests and song fixtures) and `src/agents/evaluation.py`. The harness patches song search and preview rendering, writes run records to a temporary folder, makes no network or Marp calls, and reports match rate, validation pass rate, edit count, fallback rate, latency, and estimated cost.
+- Add `src/agents/eval_fixtures.json` (fixed offline G1-G4 requests, saved slides, song YAML, and failure-path scenarios) and `src/agents/evaluation.py`. The harness patches song search, preview rendering, saved slides, and export paths, writes run records to a temporary folder, makes no network or Marp calls, and reports expectation match rate, validation pass rate, edit count, fallback rate, latency, and estimated cost.
 
 ### Rationale
 - Scraped lyric and chord pages must never direct agent behavior. Cleaning untrusted text and keeping every deterministic check in place limits the effect of an injection.
@@ -327,7 +327,7 @@ A review of `docs/AGENTIC_PLAN.md` found gaps between the plan and the Phase 5 i
 ### Decision
 - Keep the requested AI mode active after one step falls back. Only that step is marked `deterministic-fallback`; later AI steps still call the provider.
 - Stop with `needs_input` when a found song has no source URL or the AI match check is `uncertain`.
-- Use `unknown` plus a review item for missing keys in `metadata-source`, `chart-normalise`, and `transpose-key`; never default to `C`.
+- Use `unknown` plus a review item for missing keys in `metadata-source`, `chart-normalise`, and `transpose-key`; never default to `C`. The app model, converter, preview, compiler, migration, API payload mapping, storage, and adapter also use `unknown` for missing keys, and `validate_song` emits review warnings for missing or unknown keys.
 - Reject unsafe AI fix notes (licence approval claims, ignore-issue text, or instruction-like phrases) and keep the deterministic fix notes.
 - Store top-level `model` and `prompt_version` and per-step `model`, `prompt_version`, and `duration_ms` in run records.
 - The goal panel shows G4 rights review details and sends the open deck for G4 goals even when the text contains "for".
@@ -342,3 +342,28 @@ A review of `docs/AGENTIC_PLAN.md` found gaps between the plan and the Phase 5 i
 - An uncited song or uncertain match now needs a user answer instead of continuing with a note.
 - Retry attempts add to AI call counts and estimated cost; failed attempts without usage use an input-token estimate.
 - The time limit counts active run time across approval, not time spent waiting for the user.
+
+---
+
+## ADR-015 — Keep `assist` and `agent` modes the same for now
+
+**Date**: Mode decision follow-up  
+**Status**: Active
+
+### Context
+The agentic plan described `assist` and `agent` as different modes, but the implementation runs the same fixed G1-G4 pipeline in both. The model never selects tools: the runtime picks skills from the goal, and each skill runs one deterministic executor. Skill manifest `tools` entries list the utilities a skill wraps, not actions the model can call.
+
+### Decision
+- Keep `assist` and `agent` as aliases for the same fixed pipeline. Both modes use the same plan, skills, AI roles, checks, limits, retries, fallbacks, and approval gates. Only the recorded `mode` and `requested_mode` values differ.
+- Document the shared behavior in the agentic plan, API reference, architecture, deployment guide, and AI status message.
+- Add tests that compare an `assist` run with an `agent` run and require the same step skills, sources, statuses, approval flags, AI calls, and artefacts.
+- Do not add a tool allow-list while the model cannot choose tools. If future work lets the model select tools, add an enforced per-skill allow-list first and limit model-selected tools to `agent` mode.
+
+### Rationale
+- An allow-list has nothing to enforce when every tool call comes from a fixed runtime plan. Documenting the alias is more accurate and safer than implying that `agent` mode has extra autonomy.
+- Keeping one path avoids drift between two modes while the approval gates and deterministic checks already cover side effects.
+- A behavior test makes the shared contract visible and prevents accidental divergence.
+
+### Trade-offs
+- The `agent` name does not yet unlock autonomous tool selection. Users get the same behavior from either AI mode.
+- A future model-driven tool mode needs its own allow-list, tests, and documentation before it can ship.

@@ -47,11 +47,21 @@ tests/
 ### Agent hardening and offline evaluation
 
 - `tests/test_agent_hardening.py` — prompt-injection guards, prompt labels, provider retry, AI metering, and step/time/call/cost limits.
-- `tests/test_agent_eval.py` — fixed offline fixtures (`src/agents/eval_fixtures.json`) and the metrics harness (`src/agents/evaluation.py`). No network or Marp calls are made.
+- `tests/test_agent_eval.py` — fixed offline G1-G4 and failure-path fixtures (`src/agents/eval_fixtures.json`) and the metrics harness (`src/agents/evaluation.py`). No network or Marp calls are made.
 
 ```bash
 uv run pytest tests/test_agent_hardening.py tests/test_agent_eval.py
 ```
+
+### Frontend tests
+
+JavaScript tests use `node --test`:
+
+```bash
+node --test tests/test_song_editor.js tests/test_arrangement_editor.js tests/test_slide_preview.js tests/test_agent_panel.js
+```
+
+- `tests/test_agent_panel.js` — G4 rights review panel rendering and goal routing, including the open-deck wording case (`src/static/js/agent_panel.js`).
 
 ---
 

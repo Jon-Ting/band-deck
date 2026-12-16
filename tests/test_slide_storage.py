@@ -383,6 +383,37 @@ class TestSlideStorage:
         assert "time_signature" not in meta
         assert "license_number" not in meta
 
+    def test_save_slide_uses_unknown_when_key_is_missing(self):
+        """A raw payload without a key records unknown instead of a blank or C."""
+        meta = save_slide({"search_name": "No Key Song"}, formats=["yaml"])
+
+        assert meta["key"] == "unknown"
+
+    def test_save_slide_structured_payload_uses_unknown_key(self):
+        """A structured payload without target_key writes unknown to meta and YAML."""
+        import yaml
+
+        song_data = {
+            "title": "No Key Song",
+            "authors": ["Writer"],
+            "sections": {
+                "Verse 1": {
+                    "name": "Verse 1",
+                    "type": "verse",
+                    "lines": [{"text": "Line", "chords": []}],
+                }
+            },
+            "arrangement": ["Verse 1"],
+        }
+
+        meta = save_slide(song_data, formats=["yaml"])
+
+        assert meta["key"] == "unknown"
+        with open(_slide_path(meta["id"], "yaml"), encoding="utf-8") as handle:
+            saved = yaml.safe_load(handle)
+        assert saved["original_key"] == "unknown"
+        assert saved["target_key"] == "unknown"
+
     def test_timestamps_are_iso8601_utc_format(self):
         """Test that timestamps follow ISO 8601 UTC format."""
         song_data = {"search_name": "Timestamp Test"}

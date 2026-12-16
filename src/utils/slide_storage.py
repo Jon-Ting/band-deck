@@ -170,7 +170,11 @@ def save_slide(song_data: dict, formats: List[str] | None = None) -> dict:
         "id": slide_id,
         "title": song_data.get("search_name") or song_data.get("title"),
         "artist": song_data.get("artist"),
-        "key": song_data.get("key"),
+        "key": (
+            structured_song.target_key
+            if structured_song is not None
+            else (song_data.get("key") or "unknown")
+        ),
         "filenames": filenames,
         "created_at": timestamp,
         "updated_at": timestamp,

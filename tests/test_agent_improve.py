@@ -146,9 +146,73 @@ def test_metadata_agent_applies_only_grounded_fields():
     )
 
 
-def test_metadata_agent_fills_unknown_key_and_clears_review():
+def test_metadata_agent_rejects_key_found_only_in_song_text():
     provider = FakeProvider(responses={"metadata-source": {"original_key": "G"}})
     raw = _raw_song(original_key="")
+    assert "G" in raw["content"]
+    assert "g" in raw["title"].lower()
+
+    result = MetadataAgent(provider).source(
+        {"song": "Amazing Grace", "artist": "Traditional"},
+        {
+            "request": {"song": "Amazing Grace", "artist": "Traditional"},
+            "raw_song": raw,
+        },
+    )
+
+    assert result.ok is True
+    assert result.source == "deterministic-fallback"
+    assert "original_key is not in the source" in result.fallback_reason
+    metadata = result.data["metadata"]
+    assert metadata["original_key"] == "unknown"
+    assert metadata["target_key"] == "unknown"
+    assert any(
+        "key is unknown" in item.lower()
+        for item in result.data["review_items"]
+    )
+
+
+def test_metadata_agent_rejects_author_found_only_in_title():
+    provider = FakeProvider(responses={"metadata-source": {"authors": ["Grace"]}})
+    raw = _raw_song(artist="", writer="")
+
+    result = MetadataAgent(provider).source(
+        {"song": "Amazing Grace", "artist": ""},
+        {"request": {"song": "Amazing Grace"}, "raw_song": raw},
+    )
+
+    assert result.ok is True
+    assert result.source == "deterministic-fallback"
+    assert "author is not in the source" in result.fallback_reason
+    assert result.data["metadata"]["authors"] == ["Unknown"]
+
+
+def test_metadata_agent_rejects_bpm_found_only_in_song_text():
+    provider = FakeProvider(responses={"metadata-source": {"bpm": 72}})
+    raw = _raw_song(bpm=None, content="Amazing Grace 72")
+
+    result = MetadataAgent(provider).source(
+        {"song": "Amazing Grace"},
+        {"request": {"song": "Amazing Grace"}, "raw_song": raw},
+    )
+
+    assert result.ok is True
+    assert result.source == "deterministic-fallback"
+    assert "bpm is not in the source" in result.fallback_reason
+    assert result.data["metadata"]["bpm"] is None
+
+
+def test_metadata_agent_accepts_values_from_matching_source_fields():
+    provider = FakeProvider(
+        responses={
+            "metadata-source": {
+                "authors": ["Traditional"],
+                "original_key": "G",
+                "bpm": 72,
+            }
+        }
+    )
+    raw = _raw_song(original_key="G", bpm=72)
 
     result = MetadataAgent(provider).source(
         {"song": "Amazing Grace", "artist": "Traditional"},
@@ -160,14 +224,9 @@ def test_metadata_agent_fills_unknown_key_and_clears_review():
 
     assert result.ok is True
     assert result.source == "ai-assist"
-    metadata = result.data["metadata"]
-    assert metadata["original_key"] == "G"
-    assert metadata["target_key"] == "G"
-    assert result.data["ai_fields"] == ["original_key"]
-    assert not any(
-        "key is unknown" in item.lower()
-        for item in result.data["review_items"]
-    )
+    assert result.fallback_reason is None
+    assert result.data["metadata"]["original_key"] == "G"
+    assert result.data["metadata"]["bpm"] == 72
 
 
 def test_metadata_agent_rejects_invented_or_invalid_values():
@@ -348,6 +407,31 @@ def _broken_song(overflow_lines: int = 18) -> SongYAML:
         for index in range(overflow_lines)
     ]
     return song
+
+
+def test_deck_fix_restores_unknown_target_key_from_original():
+    song = _song_fixture()
+    song.target_key = "unknown"
+    validation = execute_skill(
+        "deck-validate", {"request": {"style": "practice"}, "song": song}
+    ).data["validation"]
+    assert any(
+        "target key is unknown" in warning.lower()
+        for warning in validation["warnings"]
+    )
+
+    propose = execute_skill(
+        "deck-fix",
+        {
+            "request": {"style": "practice"},
+            "song": song,
+            "validation": validation,
+        },
+    )
+
+    assert propose.ok is True
+    assert [fix["kind"] for fix in propose.data["fixes"]] == ["target-key"]
+    assert propose.data["fixes"][0]["changes"] == {"target_key": "G"}
 
 
 def test_deck_fix_proposes_and_applies_only_validated_fixes():

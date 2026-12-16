@@ -80,6 +80,7 @@ def _resolve_ai(
     payload: dict[str, Any],
     provider: llm.LLMProvider | None,
 ) -> tuple[str, str, llm.LLMProvider | None, str | None]:
+    """Resolve AI availability. ``assist`` and ``agent`` use the same path."""
     requested_mode = get_ai_mode(payload.get("mode"))
     active_mode = "off"
     active_provider = None

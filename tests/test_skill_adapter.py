@@ -170,3 +170,46 @@ def test_canonical_injects_defaults_for_missing_metadata():
 
     decoded = song_from_canonical(canonical)
     assert decoded == minimal
+
+
+def test_song_from_canonical_uses_unknown_for_missing_target_key():
+    minimal = SongYAML(
+        title="Simple Song",
+        authors=["Unknown"],
+        sections={
+            "Verse": SongSection(
+                name="Verse",
+                type="verse",
+                lines=[ChordProLine(text="Hello", chords=[])],
+            )
+        },
+        arrangement=["Verse"],
+    )
+    canonical = canonical_from_song(minimal)
+
+    decoded = song_from_canonical(canonical)
+
+    assert decoded.target_key == "unknown"
+    assert any(
+        "target key is unknown" in note.lower()
+        for note in canonical["metadata"]["notes"]
+    )
+    assert any(
+        "original key is unknown" in note.lower()
+        for note in canonical["metadata"]["notes"]
+    )
+
+
+def test_canonical_normalises_unknown_and_none_keys():
+    song = _song_fixture()
+    song.original_key = " Unknown "
+    song.target_key = "none"
+
+    canonical = canonical_from_song(song, request={"key": "A"})
+
+    assert canonical["metadata"]["original_key"] == "unknown"
+    assert canonical["metadata"]["target_key"] == "unknown"
+    notes = canonical["metadata"]["notes"]
+    assert any("original key is unknown" in note.lower() for note in notes)
+    assert any("target key is unknown" in note.lower() for note in notes)
+    assert canonical["normalised_chordpro"]["transposition"]["review_required"] is True

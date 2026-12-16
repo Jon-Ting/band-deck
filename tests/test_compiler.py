@@ -139,6 +139,17 @@ class TestCompileSlidesHtml:
         assert "First part" in html_content
         assert "Second part" in html_content
 
+    def test_missing_keys_load_as_unknown(self):
+        song = _verse_one_song("slide-no-key", "No Key Song")
+        song["original_key"] = "  "
+        song.pop("target_key")
+        _save_yaml("slide-no-key", song)
+
+        loaded = compiler_module._load_song_yaml("slide-no-key")
+
+        assert loaded.original_key == "unknown"
+        assert loaded.target_key == "unknown"
+
     def test_raises_when_slide_ids_is_empty(self):
         with patch("src.utils.compiler.list_slides", return_value=[]):
             import pytest as _pytest

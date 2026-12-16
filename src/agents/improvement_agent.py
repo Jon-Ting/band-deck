@@ -36,7 +36,7 @@ METADATA_SYSTEM_PROMPT = (
     "Return JSON only with any of these keys: authors, license_number, "
     "copyright, original_key, bpm, time_signature, capo. "
     "Use null or leave a key out when the source does not state the value. "
-    "Every value must appear in the supplied source data. Never guess or "
+    "Every value must appear in the matching source field. Never guess or "
     "invent facts. Return authors as a list of strings, and bpm as a whole number."
 )
 
@@ -65,6 +65,15 @@ ALLOWED_METADATA_FIELDS = (
     "time_signature",
     "capo",
 )
+METADATA_SOURCE_FIELDS: dict[str, tuple[str, ...]] = {
+    "authors": ("artist", "authors", "writer"),
+    "license_number": ("license_number", "ccli_number"),
+    "copyright": ("copyright", "page_copyright"),
+    "original_key": ("original_key", "key"),
+    "bpm": ("bpm",),
+    "time_signature": ("time_signature",),
+    "capo": ("capo",),
+}
 KEY_RE = re.compile(r"^[A-G](?:b|#)?m?$")
 MAX_FIX_NOTES = 20
 MAX_NOTE_LENGTH = 400
@@ -95,16 +104,37 @@ def _normalize_text(value: Any) -> str:
     return re.sub(r"\s+", " ", str(value)).strip().lower()
 
 
-def _value_in_source(value: str, source_text: str) -> bool:
+def _source_field_values(source_fields: dict[str, Any], field: str) -> list[str]:
+    values: list[str] = []
+    for key in METADATA_SOURCE_FIELDS[field]:
+        value = source_fields.get(key)
+        if isinstance(value, (list, tuple)):
+            values.extend(str(item) for item in value if str(item).strip())
+        elif value not in (None, ""):
+            values.append(str(value))
+    return values
+
+
+def _value_in_source(
+    value: Any,
+    source_fields: dict[str, Any],
+    field: str,
+) -> bool:
     needle = _normalize_text(value)
-    return bool(needle) and needle in source_text
+    if not needle:
+        return False
+    pattern = re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
+    return any(
+        pattern.search(_normalize_text(candidate))
+        for candidate in _source_field_values(source_fields, field)
+    )
 
 
 def _validated_ai_metadata(
     ai_data: dict[str, Any],
-    source_text: str,
+    source_fields: dict[str, Any],
 ) -> dict[str, Any]:
-    """Return AI metadata fields whose values are present in the source data."""
+    """Return AI metadata fields grounded in the matching source fields."""
     extracted: dict[str, Any] = {}
     for field in ALLOWED_METADATA_FIELDS:
         value = ai_data.get(field)
@@ -119,7 +149,7 @@ def _validated_ai_metadata(
             if not cleaned:
                 continue
             for author in cleaned:
-                if not _value_in_source(author, source_text):
+                if not _value_in_source(author, source_fields, field):
                     raise llm.LLMError(f"AI metadata author is not in the source: {author}")
             extracted["authors"] = cleaned
 
@@ -128,7 +158,7 @@ def _validated_ai_metadata(
                 bpm = int(value)
             except (TypeError, ValueError) as exc:
                 raise llm.LLMError("AI metadata bpm must be a whole number") from exc
-            if not _value_in_source(str(bpm), source_text):
+            if not _value_in_source(str(bpm), source_fields, field):
                 raise llm.LLMError(f"AI metadata bpm is not in the source: {bpm}")
             extracted["bpm"] = bpm
 
@@ -136,7 +166,7 @@ def _validated_ai_metadata(
             text = str(value).strip()
             if field == "original_key" and not KEY_RE.fullmatch(text):
                 raise llm.LLMError(f"AI metadata original_key is not a key: {text}")
-            if not _value_in_source(text, source_text):
+            if not _value_in_source(text, source_fields, field):
                 raise llm.LLMError(f"AI metadata {field} is not in the source: {text}")
             extracted[field] = text
     return extracted
@@ -164,9 +194,7 @@ class MetadataAgent:
                 SOURCE_INJECTION_NOTE,
             ]
             result.data = result_data
-        source_text = _normalize_text(
-            json.dumps(clean_source, ensure_ascii=False, sort_keys=True, default=str)
-        )
+        source_fields = clean_source if isinstance(clean_source, dict) else {}
         try:
             ai_data = self.provider.complete_json(
                 system=METADATA_SYSTEM_PROMPT,
@@ -185,7 +213,7 @@ class MetadataAgent:
             )
             if not isinstance(ai_data, dict):
                 raise llm.LLMError("AI metadata response must be a JSON object")
-            extracted = _validated_ai_metadata(ai_data, source_text)
+            extracted = _validated_ai_metadata(ai_data, source_fields)
         except Exception as exc:  # noqa: BLE001 - fallback keeps deterministic result
             result.source = DETERMINISTIC_FALLBACK
             result.fallback_reason = (
@@ -220,19 +248,6 @@ class MetadataAgent:
                 applied_fields.append(field)
 
         data = dict(result.data)
-        if "original_key" in applied_fields:
-            target = metadata.get("target_key")
-            if target in (None, "") or str(target).strip().lower() in (
-                "unknown",
-                "none",
-            ):
-                metadata["target_key"] = metadata["original_key"]
-            if "review_items" in data:
-                data["review_items"] = [
-                    item
-                    for item in (data.get("review_items") or [])
-                    if "key is unknown" not in str(item).lower()
-                ]
         data["metadata"] = metadata
         data["ai_fields"] = applied_fields
         result.data = data

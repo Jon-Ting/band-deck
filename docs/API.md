@@ -218,11 +218,11 @@ Report whether optional AI assistance is available for the current server config
   "mode": "assist",
   "configured": true,
   "reason": "ready",
-  "message": "AI is on. AI can help read goals and check search results. If the AI service fails, the app uses built-in steps."
+  "message": "AI is on. AI can help read goals and check search results. Assist and agent modes run the same fixed steps. If the AI service fails, the app uses built-in steps."
 }
 ```
 
-AI is available only when `BAND_DECK_AI_MODE` is `assist` or `agent` and the base URL, API key, and model are set. `reason` is `ready`, `mode_off`, or `provider_not_configured`. The response never includes the API key.
+AI is available only when `BAND_DECK_AI_MODE` is `assist` or `agent` and the base URL, API key, and model are set. `reason` is `ready`, `mode_off`, or `provider_not_configured`. The response never includes the API key. `assist` and `agent` currently behave the same: both use the same fixed pipeline, checks, limits, and approval gates. The model does not choose or call tools.
 
 ---
 
@@ -248,7 +248,7 @@ Build a plan for one goal and write a run record to `data/runs/<run_id>.json`. T
 - `goal` is optional and defaults to `G1`. Use `G2` (also `fix a deck` or `improve a deck`) to fix a deck. A G2 request needs either `request.song` (a SongYAML object), `request.song_yaml`, or `request.slide_id`.
 - Use `G3` (also `build a set` or `setlist`) to build a set from saved slides. A G3 request needs `request.slide_ids` (ordered saved slide ids) or `request.songs` (saved song titles, or a comma-separated string). Free text such as `Build a set with Amazing Grace and Holy Holy Holy` is parsed deterministically. Set `suggest_order: true` (or write `suggest an order`) to let AI propose the order when available; the order must be a full permutation of the resolved slides. An unknown or unclear song returns `status: "needs_input"`.
 - Use `G4` (also `check sources and rights`) to review sources and rights. A G4 request needs `request.song` / `request.song_yaml` (an open deck), `request.slide_id`, `request.slide_ids`, or `request.songs`. Free text such as `Check sources and rights for Amazing Grace` is parsed deterministically.
-- `mode` is optional and defaults to `BAND_DECK_AI_MODE` (`off` when unset). `assist` and `agent` use the AI provider when `BAND_DECK_AI_BASE_URL`, `BAND_DECK_AI_API_KEY`, and `BAND_DECK_AI_MODEL` are set. Without a provider, the request uses deterministic planning for all steps and sets `fallback_reason`. When a provider is set, a failed AI step falls back for that step only, and later AI steps still use the provider.
+- `mode` is optional and defaults to `BAND_DECK_AI_MODE` (`off` when unset). `assist` and `agent` use the AI provider when `BAND_DECK_AI_BASE_URL`, `BAND_DECK_AI_API_KEY`, and `BAND_DECK_AI_MODEL` are set. `assist` and `agent` are aliases today: both use the same fixed steps, AI roles, checks, limits, and approval gates. The model does not choose or call tools. Without a provider, the request uses deterministic planning for all steps and sets `fallback_reason`. When a provider is set, a failed AI step falls back for that step only, and later AI steps still use the provider.
 - `request` accepts form fields at the top level as well. Either `song` or free text in `text` is required to produce a plan. Simple free text such as `Make a practice deck for Amazing Grace in G` is parsed deterministically when AI is off.
 - `suggest_arrangement: true` lets AI propose a section order when the user gives no order. The order is checked before it is used.
 - `style` is `practice`, `performance`, or `simple` (default `practice`).
@@ -281,9 +281,9 @@ If a required field is missing or invalid, the response is still `200 OK` with `
 
 ### `POST /api/agent/runs`
 
-Plan and execute one G1-G4 goal. In `assist` or `agent` mode with a configured AI provider, AI assists with request parsing, the song candidate check, metadata extraction (grounded in the source data only), arrangement suggestions (only when asked), plain-language fix notes, and setlist order suggestions (only when asked). Every AI step falls back to deterministic code if the provider fails or the result fails a deterministic check, and a single failed step does not turn off AI for later steps. Side effects stop at the approval gate.
+Plan and execute one G1-G4 goal. `assist` and `agent` currently run the same fixed pipeline and have the same behavior. In either mode with a configured AI provider, AI assists with request parsing, the song candidate check, metadata extraction (grounded in the matching source fields only), arrangement suggestions (only when asked), plain-language fix notes, and setlist order suggestions (only when asked). The model does not pick skills or call tools; the runtime picks the skill path from the goal. Every AI step falls back to deterministic code if the provider fails or the result fails a deterministic check, and a single failed step does not turn off AI for later steps. Side effects stop at the approval gate.
 
-A found song without a source URL, or an AI match check that returns `uncertain`, stops the run with `status: "needs_input"` and a question. Missing keys stay `unknown` and add review items; they never default to `C`. Unsafe AI fix notes (for example, text that claims a licence is approved or says issues can be ignored) are rejected, and the deterministic fix notes are used.
+A found song without a source URL, or an AI match check that returns `uncertain`, stops the run with `status: "needs_input"` and a question. Missing keys stay `unknown` across the app and agent layer and add review warnings or items; no module defaults a missing key to `C`. `/api/validate` reports these as warnings for missing or unknown original and target keys. Unsafe AI fix notes (for example, text that claims a licence is approved or says issues can be ignored) are rejected, and the deterministic fix notes are used.
 
 **Request Body** — same shape as `POST /api/agent/plan`.
 

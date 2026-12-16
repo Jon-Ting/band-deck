@@ -28,7 +28,7 @@ G1 is the first target. G2–G4 build on the same skills.
 4. **No silent fallback.** Each step result records `source: deterministic` or `source: deterministic-fallback`, with a short reason.
 5. **No invented facts.** Missing lyrics, chords, authors, licence numbers, keys, BPM, time signatures, or copyright details become `unknown` or a review item. Lyric text is never rewritten.
 6. **Human approval for side effects.** Saving, overwriting, downloading, and compiling run only after the user asks or approves.
-7. **Scraped text is untrusted data.** Agents must ignore instructions found in web pages or song text. Tools stay limited to the allow-list for the current skill.
+7. **Scraped text is untrusted data.** Agents must ignore instructions found in web pages or song text. The model never chooses or calls tools directly. The runtime selects a fixed skill path for each goal, and each skill runs one deterministic executor. Skill manifest `tools` lists are descriptive metadata, not model-callable tools. Add an enforced tool allow-list before adding any model-selected tool calling.
 8. **AI mode is visible.** The app shows when a result came from AI, deterministic code, or fallback.
 
 ### AI modes
@@ -36,10 +36,12 @@ G1 is the first target. G2–G4 build on the same skills.
 | Mode | Behaviour |
 |---|---|
 | `off` (default) | Current deterministic flow only. No AI code runs. |
-| `assist` | Agents can parse requests, suggest research results, metadata, arrangements, and review notes. The user applies changes. |
-| `agent` | The conductor runs a full multi-step goal, with approval gates before save, overwrite, download, or compile. |
+| `assist` | Optional AI help on fixed steps in the G1-G4 pipeline: request parsing, candidate checks, metadata extraction, arrangement suggestions, fix notes, and setlist order suggestions. Deterministic code checks every result, and side effects stop at approval gates. |
+| `agent` | Currently an alias for `assist`. It uses the same plan, skills, AI roles, checks, limits, and approval gates. It does not select or call tools by itself. |
 
 Mode comes from `BAND_DECK_AI_MODE`. An unset value means `off`.
+
+Both `assist` and `agent` currently behave the same. The model never picks a skill or calls a raw tool, shell command, or HTTP endpoint. The runtime picks the skill path from the goal, and each skill has one fixed executor. Skill manifest `tools` entries list the utilities that the skill wraps; they are not tools that the model can call. If future work lets the model choose tools, add an enforced per-skill allow-list and limit that new behavior to `agent` mode.
 
 ---
 
@@ -65,7 +67,7 @@ Flask routes (thin)  ──►  Run manager  ──►  Conductor / Planner
 | **Conductor** | Turns a goal into an ordered plan of skill calls. Chooses AI or deterministic path per step. Stops and asks when input is ambiguous. |
 | **Skill registry** | One manifest per skill with input/output schema, tool list, checks, fallback, and stop conditions. |
 | **Agents** | Named workers with a clear goal, a fixed set of allowed skills, and a prompt or policy. They do not call raw shell or arbitrary HTTP. |
-| **LLM adapter** | One small interface (`complete_json`, `choose_tool`) over an OpenAI-compatible HTTP API. Provider and model come from environment variables. Missing config disables AI. |
+| **LLM adapter** | One small interface (`complete_json`) over an OpenAI-compatible HTTP API. Provider and model come from environment variables. Missing config disables AI. The model does not choose or call tools. |
 | **Tools** | Thin wrappers over existing utilities and strict endpoints. Each returns typed data or a typed error. |
 | **Run store** | `data/runs/<run_id>.json` plus artefact references. Records step, inputs, outputs, model, prompt version, duration, and fallback reason. Never stores API keys. |
 | **Policy gates** | Schema checks, chord grammar checks, arrangement reference checks, licensing review flags, and approval gates. |
@@ -227,7 +229,7 @@ Do **not** use AI fallback for transposition, rendering, storage, compilation, o
 | Piece | Proposal |
 |---|---|
 | `POST /api/agent/plan` | Body: user goal + current context. Returns a plan and questions; no side effects. |
-| `POST /api/agent/runs` | Starts a run in `assist` or `agent` mode. Returns `run_id`. |
+| `POST /api/agent/runs` | Starts a run. `assist` and `agent` currently use the same behavior. Returns `run_id`. |
 | `GET /api/agent/runs/<id>` | Returns status, step list, results, fallback markers, and review items. |
 | `POST /api/agent/runs/<id>/approve` | Approves one pending action (save, overwrite, download, compile). |
 | Run record | `data/runs/<run_id>.json`: goal, mode, plan, steps, sources, fallback reasons, artefacts, timestamps. |

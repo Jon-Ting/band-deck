@@ -55,15 +55,10 @@ def propose_fixes(
                 }
             )
 
-    warnings = validation.get("warnings") or []
     original_key = str(song.original_key or "").strip()
     target_key = str(song.target_key or "").strip()
-    if (
-        any("Target key is missing" in str(warning) for warning in warnings)
-        and original_key
-        and KEY_RE.fullmatch(original_key)
-        and not target_key
-    ):
+    target_key_missing = not target_key or target_key.lower() in {"unknown", "none"}
+    if target_key_missing and original_key and KEY_RE.fullmatch(original_key):
         fixes.append(
             {
                 "id": f"fix-{len(fixes) + 1}",

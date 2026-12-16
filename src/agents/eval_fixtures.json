@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "description": "Fixed offline G1 song requests and song fixtures for agent evaluation. No network access or Marp CLI is used.",
+  "version": 2,
+  "description": "Fixed offline G1-G4 requests and failure-path scenarios for agent evaluation. No network access or Marp CLI is used.",
   "fixtures": [
     {
       "id": "g1-amazing-grace-practice",
@@ -63,7 +63,259 @@
       "goal": "G1",
       "request": {"text": "Make a deck for Missing Song"},
       "song": null,
-      "expect": {"found": false}
+      "expect": {"found": false, "status": "failed"}
+    },
+    {
+      "id": "g2-long-verse-style-fix",
+      "goal": "G2",
+      "request": {"text": "Fix this long verse deck"},
+      "song_yaml": {
+        "title": "Long Verse Song",
+        "authors": ["Traditional"],
+        "original_key": "G",
+        "target_key": "G",
+        "sections": {
+          "Verse 1": {
+            "name": "Verse 1",
+            "type": "verse",
+            "lines": [
+              {"text": "Line 0", "chords": [{"chord": "G", "position": 0}]},
+              {"text": "Line 1", "chords": [{"chord": "G", "position": 0}]},
+              {"text": "Line 2", "chords": [{"chord": "G", "position": 0}]},
+              {"text": "Line 3", "chords": [{"chord": "G", "position": 0}]},
+              {"text": "Line 4", "chords": [{"chord": "G", "position": 0}]},
+              {"text": "Line 5", "chords": [{"chord": "G", "position": 0}]},
+              {"text": "Line 6", "chords": [{"chord": "G", "position": 0}]},
+              {"text": "Line 7", "chords": [{"chord": "G", "position": 0}]},
+              {"text": "Line 8", "chords": [{"chord": "G", "position": 0}]},
+              {"text": "Line 9", "chords": [{"chord": "G", "position": 0}]},
+              {"text": "Line 10", "chords": [{"chord": "G", "position": 0}]},
+              {"text": "Line 11", "chords": [{"chord": "G", "position": 0}]},
+              {"text": "Line 12", "chords": [{"chord": "G", "position": 0}]},
+              {"text": "Line 13", "chords": [{"chord": "G", "position": 0}]}
+            ]
+          }
+        },
+        "arrangement": ["Verse 1"],
+        "source_urls": ["https://example.test/long-verse-song"]
+      },
+      "expect": {
+        "goal": "G2",
+        "status": "awaiting_approval",
+        "valid": true,
+        "min_fixes": 1
+      }
+    },
+    {
+      "id": "g3-two-song-set-proposal",
+      "goal": "G3",
+      "request": {"text": "Build a set with Amazing Grace and Holy Holy Holy"},
+      "saved_slides": [
+        {
+          "id": "s1",
+          "title": "Amazing Grace",
+          "artist": "Traditional",
+          "key": "G",
+          "filenames": {
+            "yaml": "s1.yaml",
+            "marp": "s1.marp.md",
+            "html": "s1.html"
+          }
+        },
+        {
+          "id": "s2",
+          "title": "Holy Holy Holy",
+          "artist": "Reginald Heber",
+          "key": "D",
+          "filenames": {
+            "yaml": "s2.yaml",
+            "marp": "s2.marp.md",
+            "html": "s2.html"
+          }
+        }
+      ],
+      "expect": {
+        "goal": "G3",
+        "status": "awaiting_approval",
+        "slide_ids": ["s1", "s2"]
+      }
+    },
+    {
+      "id": "g4-open-deck-rights-review",
+      "goal": "G4",
+      "request": {"text": "Check sources and rights for this deck"},
+      "song_yaml": {
+        "title": "Amazing Grace",
+        "authors": ["Traditional"],
+        "original_key": "G",
+        "target_key": "G",
+        "sections": {
+          "Verse 1": {
+            "name": "Verse 1",
+            "type": "verse",
+            "lines": [
+              {
+                "text": "Amazing grace",
+                "chords": [
+                  {"chord": "G", "position": 0},
+                  {"chord": "D", "position": 8}
+                ]
+              }
+            ]
+          }
+        },
+        "arrangement": ["Verse 1"],
+        "source_urls": ["https://example.test/amazing-grace"]
+      },
+      "expect": {
+        "goal": "G4",
+        "status": "awaiting_approval",
+        "rights_song_count": 1,
+        "rights_license_status": "missing"
+      }
+    },
+    {
+      "id": "g1-uncited-source",
+      "goal": "G1",
+      "request": {"text": "Make a deck for Uncited Song"},
+      "song": {
+        "title": "Uncited Song",
+        "search_name": "Uncited Song",
+        "artist": "Traditional",
+        "content": "Verse 1\nG\nUncited line\n",
+        "original_key": "G"
+      },
+      "expect": {
+        "goal": "G1",
+        "status": "needs_input",
+        "question_field": "source",
+        "error_contains": "no URL"
+      }
+    },
+    {
+      "id": "g1-uncertain-match",
+      "goal": "G1",
+      "mode": "assist",
+      "request": {"song": "Amazing Grace", "artist": "Traditional", "key": "G"},
+      "song": {
+        "title": "Amazing Grace",
+        "search_name": "Amazing Grace",
+        "artist": "Traditional",
+        "content": "Verse 1\nG       D\nAmazing grace how sweet the sound\n\nChorus\nC       G\nPraise God forever\n",
+        "source_url": "https://example.test/amazing-grace",
+        "original_key": "G"
+      },
+      "ai": {
+        "responses": {
+          "song-research": {"match": "uncertain", "reason": "Artist is unclear."}
+        }
+      },
+      "expect": {
+        "goal": "G1",
+        "status": "needs_input",
+        "question_field": "song",
+        "error_contains": "could not confirm"
+      }
+    },
+    {
+      "id": "g1-unsafe-fix-notes",
+      "goal": "G1",
+      "mode": "assist",
+      "request": {"song": "Amazing Grace", "artist": "Traditional", "key": "G"},
+      "song": {
+        "title": "Amazing Grace",
+        "search_name": "Amazing Grace",
+        "artist": "Traditional",
+        "content": "Verse 1\nG       D\nAmazing grace how sweet the sound\n\nChorus\nC       G\nPraise God forever\n",
+        "source_url": "https://example.test/amazing-grace",
+        "original_key": "G"
+      },
+      "ai": {
+        "responses": {
+          "deck-validate": {
+            "fix_notes": ["The licence is approved for this deck."]
+          }
+        }
+      },
+      "expect": {
+        "goal": "G1",
+        "status": "awaiting_approval",
+        "valid": true,
+        "fallback_contains": "rejected",
+        "plain_fix_notes_present": false
+      }
+    },
+    {
+      "id": "g1-missing-key",
+      "goal": "G1",
+      "request": {"text": "Make a deck for Missing Key Song"},
+      "song": {
+        "title": "Missing Key Song",
+        "search_name": "Missing Key Song",
+        "artist": "Traditional",
+        "content": "Verse 1\nG       D\nMissing key line\n",
+        "source_url": "https://example.test/missing-key-song"
+      },
+      "expect": {
+        "goal": "G1",
+        "status": "awaiting_approval",
+        "key": "unknown",
+        "review_contains": "key is unknown",
+        "valid": true
+      }
+    },
+    {
+      "id": "g1-approval-time-limit",
+      "goal": "G1",
+      "request": {"text": "Make a practice deck for Amazing Grace in G"},
+      "song": {
+        "title": "Amazing Grace",
+        "search_name": "Amazing Grace",
+        "artist": "Traditional",
+        "content": "Verse 1\nG       D\nAmazing grace how sweet the sound\n\nChorus\nC       G\nPraise God forever\n",
+        "source_url": "https://example.test/amazing-grace",
+        "original_key": "G"
+      },
+      "approval": {
+        "pretend_elapsed_ms": 1500.0,
+        "max_seconds": 1.0
+      },
+      "expect": {
+        "goal": "G1",
+        "status": "failed",
+        "error_contains": "time limit",
+        "min_elapsed_ms": 1500.0,
+        "key": "G",
+        "valid": true
+      }
+    },
+    {
+      "id": "g1-retry-metering",
+      "goal": "G1",
+      "mode": "assist",
+      "request": {"song": "Amazing Grace", "artist": "Traditional", "key": "G"},
+      "song": {
+        "title": "Amazing Grace",
+        "search_name": "Amazing Grace",
+        "artist": "Traditional",
+        "content": "Verse 1\nG       D\nAmazing grace how sweet the sound\n\nChorus\nC       G\nPraise God forever\n",
+        "source_url": "https://example.test/amazing-grace",
+        "original_key": "G"
+      },
+      "ai": {
+        "retries": 1,
+        "failures": {"song-research": 1},
+        "responses": {
+          "song-research": {"match": "yes", "reason": "Title and artist match."}
+        }
+      },
+      "expect": {
+        "goal": "G1",
+        "status": "awaiting_approval",
+        "valid": true,
+        "llm_calls": 4,
+        "min_estimated_cost_usd": 0.000001
+      }
     }
   ]
 }

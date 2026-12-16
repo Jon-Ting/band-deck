@@ -50,6 +50,7 @@ def _song(
     sections: dict[str, SongSection] | None = None,
     arrangement: list[str] | None = None,
     *,
+    original_key: str | None = "D",
     license_number: str | None = "1234567",
     copyright: str | None = "Test © 2024 Writer",
 ) -> SongYAML:
@@ -68,6 +69,7 @@ def _song(
     return SongYAML(
         title=title,
         authors=authors,
+        original_key=original_key,
         target_key=target_key,
         sections=sections,
         arrangement=arrangement,
@@ -197,6 +199,42 @@ class TestValidateSong:
 
         assert result.is_valid is True
         assert any("key" in warn.lower() for warn in result.warnings)
+
+    def test_unknown_target_key_emits_review_warning(self):
+        song = _song(target_key="unknown")
+
+        result = validate_song(song)
+
+        assert result.is_valid is True
+        assert any(
+            "target key is unknown" in warn.lower() for warn in result.warnings
+        )
+
+    def test_missing_original_key_emits_review_warning(self):
+        song = _song(original_key=None)
+
+        result = validate_song(song)
+
+        assert result.is_valid is True
+        assert any(
+            "original key is missing" in warn.lower() for warn in result.warnings
+        )
+
+    def test_unknown_original_key_emits_review_warning(self):
+        song = _song(original_key="unknown")
+
+        result = validate_song(song)
+
+        assert result.is_valid is True
+        assert any(
+            "original key is unknown" in warn.lower() for warn in result.warnings
+        )
+
+
+def test_default_song_target_key_is_unknown():
+    song = SongYAML(title="No Key Song", authors=["Writer"])
+
+    assert song.target_key == "unknown"
 
 
 # ---------------------------------------------------------------------------

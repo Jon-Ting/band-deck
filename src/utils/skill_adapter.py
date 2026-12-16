@@ -119,6 +119,12 @@ def canonical_from_song(
     ):
         if value in (None, ""):
             metadata_notes.append(f"The {label} is unknown and needs review.")
+    for label, value in (
+        ("original key", original_key),
+        ("target key", target_key),
+    ):
+        if value == "unknown":
+            metadata_notes.append(f"The {label} is unknown and needs review.")
 
     metadata_block: dict[str, Any] = {
         "title": title,
@@ -186,13 +192,13 @@ def canonical_from_song(
         or request_data.get("target_key")
         or (
             original_key != target_key
-            and original_key not in {"unknown", "none"}
-            and target_key not in {"unknown", "none"}
+            and original_key != "unknown"
+            and target_key != "unknown"
         )
     )
     transposition_review = bool(
         transposition_requested
-        and (original_key in {"unknown", "none"} or target_key in {"unknown", "none"})
+        and (original_key == "unknown" or target_key == "unknown")
     )
 
     validation_block = _validation_block(validation, metadata_notes, lyrics_sources)
@@ -339,7 +345,7 @@ def song_from_canonical(canonical: dict[str, Any]) -> SongYAML:
 
     source_urls = _source_urls_from_canonical(metadata, sources)
     original_key = _decoded_optional(metadata.get("original_key"))
-    target_key = _decoded_optional(metadata.get("target_key")) or "C"
+    target_key = _decoded_optional(metadata.get("target_key")) or "unknown"
 
     return SongYAML(
         title=title,
@@ -362,7 +368,9 @@ def _canonical_key(value: Any) -> str:
     if value in (None, ""):
         return "unknown"
     text = str(value).strip()
-    return text or "unknown"
+    if not text or text.lower() in {"unknown", "none"}:
+        return "unknown"
+    return text
 
 
 def _normalized_outputs(raw: Any) -> list[str]:

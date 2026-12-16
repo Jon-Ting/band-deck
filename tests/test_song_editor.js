@@ -220,6 +220,16 @@ test('renders editable metadata and section fields', () => {
   assert.equal(editor.sectionFields['Verse 1'].value.includes('[D]Placeholder lyric'), true);
 });
 
+test('missing target key displays unknown in the editor', () => {
+  const { editor } = makeEditor();
+  const song = makeSong();
+  delete song.target_key;
+
+  editor.setSongData(song);
+
+  assert.equal(editor.fields.target_key.value, 'unknown');
+});
+
 test('input edits update song data and debounce regeneration for 500ms', async () => {
   const { editor, fetchCalls, previewLoads, timers } = makeEditor();
   editor.setSongData(makeSong());

@@ -84,6 +84,25 @@ def test_generate_yaml_returns_validation_errors_for_invalid_song_yaml():
     assert any("target_key" in error["path"] for error in result["validation"]["errors"])
 
 
+def test_generate_yaml_uses_unknown_when_keys_are_missing():
+    client = make_client()
+
+    response = client.post(
+        "/api/generate_yaml",
+        json={
+            "title": "No Key Song",
+            "artist": "Writer One",
+            "content": "Verse 1\n    G\nPlaceholder lyric line",
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.get_json()
+    assert result["yaml"]["original_key"] == "unknown"
+    assert result["yaml"]["target_key"] == "unknown"
+    assert result["validation"] == {"valid": True, "errors": []}
+
+
 def test_generate_yaml_requires_json_body():
     client = make_client()
 

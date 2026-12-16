@@ -94,7 +94,7 @@ Band-Deck reads optional agent settings from the environment. AI is off by defau
 
 | Variable | Default | Notes |
 |----------|---------|-------|
-| `BAND_DECK_AI_MODE` | `off` | `off`, `assist`, or `agent`. Unknown values fall back to `off`. |
+| `BAND_DECK_AI_MODE` | `off` | `off`, `assist`, or `agent`. `assist` and `agent` currently behave the same. Unknown values fall back to `off`. |
 | `BAND_DECK_AI_BASE_URL` | unset | Base URL of an OpenAI-compatible API, for example `https://api.example.com/v1`. |
 | `BAND_DECK_AI_API_KEY` | unset | API key for the provider. Never commit this value. |
 | `BAND_DECK_AI_MODEL` | unset | Model name accepted by the provider. |
@@ -107,7 +107,7 @@ Band-Deck reads optional agent settings from the environment. AI is off by defau
 | `BAND_DECK_AI_PRICE_INPUT_PER_1K` | `0.0005` | Estimated price per 1,000 prompt tokens. Set to your provider price. |
 | `BAND_DECK_AI_PRICE_OUTPUT_PER_1K` | `0.0015` | Estimated price per 1,000 completion tokens. Set to your provider price. |
 
-AI assist runs only when the mode is `assist` or `agent` and all three provider values are set. If a provider call fails, the run falls back to deterministic steps and records the reason. `BAND_DECK_AI_MODE=off` never makes a model call. Step, time, AI call, and AI cost limits are stored in each run record with the run metrics (`limits` and `metrics`).
+AI assist runs only when the mode is `assist` or `agent` and all three provider values are set. `assist` and `agent` currently behave the same: both use the same fixed skill pipeline, checks, limits, and approval gates. The model does not choose or call tools, so there is no separate tool allow-list. If a provider call fails, the run falls back to deterministic steps and records the reason. `BAND_DECK_AI_MODE=off` never makes a model call. Step, time, AI call, and AI cost limits are stored in each run record with the run metrics (`limits` and `metrics`).
 
 ---
 

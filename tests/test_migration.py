@@ -192,6 +192,18 @@ class TestMigrationUtility:
         assert os.path.exists(_slide_path(slide_id, "marp"))
         assert os.path.exists(_slide_path(slide_id, "html"))
 
+    def test_missing_key_migrates_as_unknown(self):
+        slide_id = "legacy-missing-key"
+        self._seed_legacy_slide(slide_id, key="")
+
+        migration_module.migrate_existing_slides()
+
+        parsed = pyyaml.safe_load(
+            open(_slide_path(slide_id, "yaml"), encoding="utf-8").read()
+        )
+        assert parsed["original_key"] == "unknown"
+        assert parsed["target_key"] == "unknown"
+
     def test_yaml_output_includes_placeholder_note(self):
         slide_id = "legacy-yaml"
         self._seed_legacy_slide(slide_id)

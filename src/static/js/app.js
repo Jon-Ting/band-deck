@@ -595,7 +595,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (songData.copyright) {
             yaml += `copyright: "${songData.copyright}"\n`;
         }
-        yaml += `target_key: ${songData.target_key || ''}\n`;
+        yaml += `target_key: ${songData.target_key || 'unknown'}\n`;
         if (songData.bpm) {
             yaml += `bpm: ${songData.bpm}\n`;
         }
@@ -702,7 +702,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 search_name: currentSongData.title || currentSongData.search_name || '',
                 artist: currentSongData.artist
                     || (Array.isArray(currentSongData.authors) ? currentSongData.authors.join(', ') : ''),
-                key: currentSongData.key || currentSongData.target_key || '',
+                key: currentSongData.key || currentSongData.target_key || 'unknown',
                 style: currentStyle || 'practice',
                 display_options: { ...currentDisplayOptions },
             };
@@ -1258,37 +1258,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         if (agentRunRights && agentRunRightsList) {
-            agentRunRightsList.replaceChildren();
-            const rightsReview = artefacts.rights_review && typeof artefacts.rights_review === 'object'
-                ? artefacts.rights_review
-                : null;
-            const songs = rightsReview && Array.isArray(rightsReview.songs)
-                ? rightsReview.songs
-                : [];
-            const lines = [];
-            songs.forEach(song => {
-                if (!song || typeof song !== 'object') { return; }
-                const title = song.title || 'Untitled';
-                const authors = Array.isArray(song.authors) && song.authors.length
-                    ? song.authors.join(', ')
-                    : 'unknown';
-                const licenseStatus = song.license_status || 'unknown';
-                const licenseNumber = song.license_number || 'not recorded';
-                const copyrightStatus = song.copyright_status || 'unknown';
-                const copyright = song.copyright || 'not recorded';
-                lines.push(`${title} — Authors: ${authors}`);
-                lines.push(`Licence: ${licenseStatus} (number: ${licenseNumber})`);
-                lines.push(`Copyright: ${copyrightStatus} (${copyright})`);
-                const sources = Array.isArray(song.sources) ? song.sources : [];
-                sources.forEach(source => {
-                    if (!source || typeof source !== 'object') { return; }
-                    const url = source.url || 'No source URL recorded';
-                    const confidence = source.confidence || 'unknown';
-                    lines.push(`Source: ${url} (confidence: ${confidence})`);
-                });
-            });
-            lines.forEach(text => appendTextItem(agentRunRightsList, text));
-            agentRunRights.hidden = lines.length === 0;
+            AgentPanel.renderRightsPanel(agentRunRights, agentRunRightsList, artefacts, document);
         }
 
         if (agentRunReview && agentRunReviewList) {
@@ -1431,28 +1401,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 agentRunButton.textContent = 'Running...';
             }
             try {
-                const isFixGoal = /^\s*(fix|improve)\b/i.test(goalText);
-                const isRightsGoal = /^\s*(check\s+(?:the\s+)?(?:sources?|rights?)|rights?\b|sources?\s+and\s+rights?|review\s+(?:the\s+)?(?:sources?|rights?))/i.test(goalText);
-                const isSetlistGoal = /^\s*(?:build|make|create|compile|suggest|propose|plan)\b.*\b(?:set|setlist|order)\b/i.test(goalText)
-                    || /^\s*(?:setlist|set)\b/i.test(goalText);
-                if (isFixGoal && !currentSongData) {
+                if (AgentPanel.isFixGoal(goalText) && !currentSongData) {
                     throw new Error('Open a deck first, then ask to fix it.');
                 }
-                let runBody;
-                if (isFixGoal) {
-                    runBody = { goal: 'G2', request: { song: currentSongData, style: currentStyle, text: goalText } };
-                } else if (isRightsGoal) {
-                    const requestData = { text: goalText };
-                    if (currentSongData) {
-                        requestData.song = currentSongData;
-                        requestData.style = currentStyle;
-                    }
-                    runBody = { goal: 'G4', request: requestData };
-                } else if (isSetlistGoal) {
-                    runBody = { goal: 'G3', request: { text: goalText } };
-                } else {
-                    runBody = { goal: 'G1', request: { text: goalText } };
-                }
+                const runBody = AgentPanel.buildRunRequest(goalText, {
+                    song: currentSongData,
+                    style: currentStyle,
+                });
                 const response = await fetch('/api/agent/runs', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },

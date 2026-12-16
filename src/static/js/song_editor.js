@@ -386,7 +386,7 @@
             }
 
             this.fields.title.value = this.songData.title || '';
-            this.fields.target_key.value = this.songData.target_key || '';
+            this.fields.target_key.value = this.songData.target_key || 'unknown';
             this.fields.capo.value = this.songData.capo || '';
             this.fields.bpm.value = this.songData.bpm == null ? '' : String(this.songData.bpm);
             this.fields.time_signature.value = this.songData.time_signature || '';

@@ -438,8 +438,69 @@ def test_ai_status_reports_available_without_exposing_key(monkeypatch):
     assert payload["mode"] == "assist"
     assert payload["configured"] is True
     assert payload["reason"] == "ready"
+    assert "same fixed steps" in payload["message"]
     assert "built-in steps" in payload["message"]
     assert "secret-test-key" not in response.get_data(as_text=True)
+
+
+def test_ai_status_reports_agent_mode_as_available(monkeypatch):
+    _clear_ai_env(monkeypatch)
+    monkeypatch.setenv("BAND_DECK_AI_MODE", "agent")
+    monkeypatch.setenv("BAND_DECK_AI_BASE_URL", "https://api.example.test/v1")
+    monkeypatch.setenv("BAND_DECK_AI_API_KEY", "secret-test-key")
+    monkeypatch.setenv("BAND_DECK_AI_MODEL", "test-model")
+
+    payload = make_client().get("/api/ai/status").get_json()
+
+    assert payload["available"] is True
+    assert payload["mode"] == "agent"
+    assert payload["reason"] == "ready"
+    assert "same fixed steps" in payload["message"]
+
+
+def test_assist_and_agent_modes_run_the_same_pipeline(monkeypatch, tmp_path):
+    _patch_runs(monkeypatch, tmp_path)
+    providers = []
+
+    def make_provider():
+        provider = FakeProvider()
+        providers.append(provider)
+        return provider
+
+    monkeypatch.setattr(llm, "get_provider_from_env", make_provider)
+    _patch_search(monkeypatch, _raw_song())
+    _patch_render(monkeypatch)
+
+    request_body = {"goal": "G1", "request": {"text": "What is that hymn in A?"}}
+    assist = make_client().post(
+        "/api/agent/runs",
+        json={**request_body, "mode": "assist"},
+    ).get_json()
+    agent = make_client().post(
+        "/api/agent/runs",
+        json={**request_body, "mode": "agent"},
+    ).get_json()
+
+    assert assist["status"] == agent["status"] == "awaiting_approval"
+    assert assist["mode"] == "assist"
+    assert agent["mode"] == "agent"
+    assert [step["skill"] for step in assist["steps"]] == [
+        step["skill"] for step in agent["steps"]
+    ]
+    assert [
+        (step["skill"], step["source"], step["status"], step["requires_approval"])
+        for step in assist["steps"]
+    ] == [
+        (step["skill"], step["source"], step["status"], step["requires_approval"])
+        for step in agent["steps"]
+    ]
+    assert assist["artefacts"] == agent["artefacts"]
+    assert providers[0].calls == providers[1].calls == [
+        "request-intake",
+        "song-research",
+        "metadata-source",
+        "deck-validate",
+    ]
 
 
 def test_research_agent_rejects_mismatch_from_provider(monkeypatch):

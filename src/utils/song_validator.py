@@ -140,12 +140,31 @@ def validate_song(song: SongYAML, check_placeholders: bool = False) -> Validatio
         )
         logger.info("Missing song authors")
 
-    if not song.target_key or not song.target_key.strip():
+    original_key = str(song.original_key or "").strip()
+    if not original_key:
+        warnings.append(
+            "Original key is missing or empty. "
+            "Check the key before you use this deck."
+        )
+        logger.info("Missing original key")
+    elif original_key.lower() in {"unknown", "none"}:
+        warnings.append(
+            "Original key is unknown. Check the key before you use this deck."
+        )
+        logger.info("Unknown original key")
+
+    target_key = str(song.target_key or "").strip()
+    if not target_key:
         warnings.append(
             "Target key is missing or empty. "
             "Choose a key such as G, D, or Bb in Edit song details."
         )
         logger.info("Missing target key")
+    elif target_key.lower() in {"unknown", "none"}:
+        warnings.append(
+            "Target key is unknown. Choose a key before you use this deck."
+        )
+        logger.info("Unknown target key")
 
     # Optional placeholder text checking
     if check_placeholders:

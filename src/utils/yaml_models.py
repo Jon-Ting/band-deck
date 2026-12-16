@@ -50,7 +50,7 @@ class SongYAML:
     license_number: str | None = None
     copyright: str | None = None
     original_key: str | None = None
-    target_key: str = "C"
+    target_key: str = "unknown"
     bpm: int | None = None
     time_signature: str | None = None
     capo: str | None = None

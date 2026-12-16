@@ -67,6 +67,25 @@ class TestValidateEndpoint:
         # The license permission reminder is always emitted.
         assert any("permission" in w for w in payload["licensing_warnings"])
 
+    def test_validate_reports_review_warnings_for_missing_keys(self):
+        client = make_client().test_client()
+        payload = _complete_song_payload()
+        payload.pop("target_key")
+
+        response = client.post("/api/validate", json={"song": payload})
+
+        assert response.status_code == 200
+        body = response.get_json()
+        assert body["errors"] == [], body["errors"]
+        assert any(
+            "original key is unknown" in warning.lower()
+            for warning in body["warnings"]
+        ), body["warnings"]
+        assert any(
+            "target key is unknown" in warning.lower()
+            for warning in body["warnings"]
+        ), body["warnings"]
+
     def test_validate_reports_invalid_chord(self):
         client = make_client().test_client()
         payload = _complete_song_payload()

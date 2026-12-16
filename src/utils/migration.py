@@ -61,12 +61,12 @@ _BRACKETED_CHORD_RE = re.compile(r"\[([^\]\n]+)\]")
 def _build_placeholder_song(meta: dict[str, Any]) -> SongYAML:
     """Build a minimal ``SongYAML`` from a legacy slide's stored metadata."""
     artist = (meta.get("artist") or "").strip()
-    key = (meta.get("key") or "").strip() or "C"
+    key = (meta.get("key") or "").strip() or "unknown"
     return SongYAML(
         title=(meta.get("title") or "Unknown Title").strip(),
         authors=[artist] if artist else ["Unknown"],
         license_number=meta.get("license_number") or meta.get("ccli_number"),
-        original_key=key if meta.get("key") else None,
+        original_key=key,
         target_key=key,
         bpm=meta.get("bpm"),
         time_signature=meta.get("time_signature"),

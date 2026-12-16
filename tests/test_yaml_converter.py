@@ -66,6 +66,19 @@ def test_parse_sections_preserves_names_types_and_arrangement_order():
     assert sections["Bridge"].type == "bridge"
 
 
+def test_convert_to_yaml_uses_unknown_when_keys_are_missing():
+    song_data = {
+        "title": "No Key Song",
+        "artist": "Writer",
+        "content": "Verse 1\nG\nLine one",
+    }
+
+    result = convert_to_yaml(song_data)
+
+    assert result.original_key == "unknown"
+    assert result.target_key == "unknown"
+
+
 def test_convert_to_yaml_uses_section_order_as_arrangement():
     song_data = {
         "title": "Example",

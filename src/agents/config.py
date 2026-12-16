@@ -23,6 +23,8 @@ DEFAULT_AI_MAX_COST_USD = 0.50
 DEFAULT_AI_RETRIES = 1
 DEFAULT_PRICE_INPUT_PER_1K = 0.0005
 DEFAULT_PRICE_OUTPUT_PER_1K = 0.0015
+# ``assist`` and ``agent`` currently run the same fixed, approval-gated pipeline.
+# There is no model-selected tool calling. See docs/DECISIONS.md (ADR-015).
 VALID_AI_MODES = ("off", "assist", "agent")
 
 
@@ -155,6 +157,7 @@ def get_ai_status() -> dict[str, str | bool]:
         "reason": "ready",
         "message": (
             "AI is on. AI can help read goals and check search results. "
+            "Assist and agent modes run the same fixed steps. "
             "If the AI service fails, the app uses built-in steps."
         ),
     }

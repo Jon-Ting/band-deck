@@ -72,6 +72,30 @@ def test_preview_endpoint_returns_rendered_html_warnings_and_slide_count(monkeyp
     assert payload["slide_count"] == 3
 
 
+def test_preview_uses_unknown_when_keys_are_missing(monkeypatch):
+    def fake_run(cmd, **kwargs):
+        output_path = Path(cmd[cmd.index("-o") + 1])
+        markdown = Path(cmd[1]).read_text(encoding="utf-8")
+        output_path.write_text(
+            f"<html><body><pre>{markdown}</pre></body></html>",
+            encoding="utf-8",
+        )
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    song = make_song_payload()
+    song.pop("target_key")
+
+    response = make_client().post(
+        "/api/preview",
+        json={"song": song, "style": "practice"},
+    )
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert '<span>Key: unknown</span>' in payload["marp_markdown"]
+
+
 def test_preview_endpoint_counts_blank_line_split_slides(monkeypatch):
     def fake_run(cmd, **kwargs):
         output_path = Path(cmd[cmd.index("-o") + 1])

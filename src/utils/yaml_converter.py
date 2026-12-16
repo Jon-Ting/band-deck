@@ -147,9 +147,9 @@ def convert_to_yaml(song_data: dict, target_key: str | None = None) -> SongYAML:
     """Convert a current search result dictionary into structured YAML data."""
     sections = parse_sections_from_content(song_data.get("content", ""))
 
-    original_key = song_data.get("original_key")
+    original_key = str(song_data.get("original_key") or "").strip() or "unknown"
     content_key = song_data.get("key") or song_data.get("target_key") or original_key
-    resolved_target_key = target_key or song_data.get("key") or original_key or "C"
+    resolved_target_key = target_key or song_data.get("key") or original_key
 
     if content_key != resolved_target_key:
         for section in sections.values():
