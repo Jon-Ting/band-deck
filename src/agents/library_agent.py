@@ -15,6 +15,7 @@ from src.agents import llm
 from src.agents.contracts import (
     AI_ASSIST,
     DETERMINISTIC_FALLBACK,
+    PROMPT_VERSION,
     SkillResult,
     check,
 )
@@ -247,6 +248,8 @@ class LibraryAgent:
         if self.provider is None or not request_data.get("suggest_order"):
             return result
 
+        result.model = getattr(self.provider, "model", None)
+        result.prompt_version = PROMPT_VERSION
         entries = list(result.data.get("setlist") or [])
         slide_ids = [str(entry["slide_id"]) for entry in entries]
         clean_entries, phrases = sanitize_for_ai(entries)

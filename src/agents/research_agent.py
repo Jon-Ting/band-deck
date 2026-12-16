@@ -9,6 +9,7 @@ from src.agents import llm
 from src.agents.contracts import (
     AI_ASSIST,
     DETERMINISTIC_FALLBACK,
+    PROMPT_VERSION,
     SkillResult,
     check,
 )
@@ -36,6 +37,8 @@ class ResearchAgent:
         if not result.ok or self.provider is None:
             return result
 
+        result.model = getattr(self.provider, "model", None)
+        result.prompt_version = PROMPT_VERSION
         raw_song = result.data.get("raw_song") or {}
         request_summary = {
             "song": request_data.get("song"),
@@ -93,7 +96,14 @@ class ResearchAgent:
             ).strip()
             return result
         if match == "uncertain":
-            note = f"Check the song match: {reason}" if reason else "Check the song match."
-            existing = list(result.data.get("review_items") or [])
-            result.data["review_items"] = [*existing, note]
+            title = raw_song.get("title") or "the found song"
+            reason = reason.rstrip(" .")
+            detail = f": {reason}" if reason else ""
+            question = (
+                f"I found '{title}', but I could not confirm the song match{detail}. "
+                "Confirm the song title and artist, then try again."
+            )
+            result.ok = False
+            result.error = question
+            result.data["questions"] = [{"field": "song", "question": question}]
         return result

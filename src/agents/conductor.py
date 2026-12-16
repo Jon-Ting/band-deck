@@ -10,6 +10,7 @@ from src.agents import llm
 from src.agents.contracts import (
     AI_ASSIST,
     DETERMINISTIC_FALLBACK,
+    PROMPT_VERSION,
     SkillResult,
     check,
 )
@@ -84,6 +85,8 @@ def intake_with_assist(
         validated = execute_skill("request-intake", {"payload": merged})
         if validated.ok:
             validated.source = AI_ASSIST
+            validated.model = getattr(provider, "model", None)
+            validated.prompt_version = PROMPT_VERSION
             validated.checks.append(check("ai_request_parse", True))
             return validated, None
         raise llm.LLMError(
@@ -95,5 +98,7 @@ def intake_with_assist(
         )
         deterministic.source = DETERMINISTIC_FALLBACK
         deterministic.fallback_reason = reason
+        deterministic.model = getattr(provider, "model", None)
+        deterministic.prompt_version = PROMPT_VERSION
         deterministic.checks.append(check("ai_request_parse", False, str(exc)))
         return deterministic, reason

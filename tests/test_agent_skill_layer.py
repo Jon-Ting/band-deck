@@ -232,6 +232,18 @@ def test_song_research_finds_song_and_reports_missing_song(monkeypatch):
     assert missing.ok is False
     assert "could not find" in missing.error
 
+    uncited_raw = dict(_raw_song())
+    uncited_raw.pop("source_url")
+    _patch_search(monkeypatch, uncited_raw)
+    uncited = execute_skill(
+        "song-research",
+        {"request": {"song": "Amazing Grace", "artist": "Traditional"}},
+    )
+    assert uncited.ok is False
+    assert uncited.data["questions"][0]["field"] == "source"
+    checks = {check["name"]: check["passed"] for check in uncited.checks}
+    assert checks["source_url_recorded"] is False
+
 
 def test_metadata_source_uses_only_source_fields():
     result = execute_skill(
@@ -250,6 +262,44 @@ def test_metadata_source_uses_only_source_fields():
     assert metadata["license_number"] is None
     assert result.data["sources"]["metadata"]
     assert result.data["sources"]["lyrics_chords"]
+
+
+def test_missing_keys_stay_unknown_without_c_default():
+    raw = _raw_song()
+    raw.pop("original_key", None)
+    raw.pop("key", None)
+    metadata = execute_skill(
+        "metadata-source",
+        {
+            "request": {"song": "Amazing Grace", "artist": "Traditional"},
+            "raw_song": raw,
+        },
+    )
+    assert metadata.ok is True
+    assert metadata.data["metadata"]["original_key"] == "unknown"
+    assert metadata.data["metadata"]["target_key"] == "unknown"
+    assert any(
+        "key is unknown" in item.lower()
+        for item in metadata.data["review_items"]
+    )
+
+    normalised = execute_skill(
+        "chart-normalise",
+        {
+            "request": {"song": "Amazing Grace"},
+            "raw_song": raw,
+            "metadata": metadata.data["metadata"],
+            "sources": metadata.data["sources"],
+        },
+    )
+    assert normalised.ok is True
+    song = normalised.data["song"]
+    assert song.original_key == "unknown"
+    assert song.target_key == "unknown"
+    assert any(
+        "key is unknown" in item.lower()
+        for item in normalised.data["review_items"]
+    )
 
 
 def test_chart_normalise_builds_sections_and_fails_on_empty_content():
@@ -610,6 +660,80 @@ def test_agent_run_reports_failure_when_song_not_found(monkeypatch, tmp_path):
     assert payload["steps"][1]["skill"] == "song-research"
     assert payload["steps"][1]["status"] == "failed"
     assert payload["steps"][2]["status"] == "planned"
+
+
+def test_agent_run_asks_when_source_is_uncited(monkeypatch, tmp_path):
+    _patch_runs(monkeypatch, tmp_path)
+    raw = _raw_song()
+    raw.pop("source_url")
+    _patch_search(monkeypatch, raw)
+
+    payload = make_client().post(
+        "/api/agent/runs",
+        json={"request": {"song": "Amazing Grace", "artist": "Traditional"}},
+    ).get_json()
+
+    assert payload["status"] == "needs_input"
+    assert payload["questions"][0]["field"] == "source"
+    assert payload["steps"][1]["skill"] == "song-research"
+    assert payload["steps"][1]["status"] == "failed"
+    assert payload["steps"][1]["result"]["ok"] is False
+    assert payload["steps"][2]["status"] == "planned"
+
+
+def test_agent_run_keeps_unknown_key_and_flags_review(monkeypatch, tmp_path):
+    _patch_runs(monkeypatch, tmp_path)
+    raw = _raw_song()
+    raw.pop("original_key")
+    _patch_search(monkeypatch, raw)
+    _patch_render_subprocess(monkeypatch)
+
+    payload = make_client().post(
+        "/api/agent/runs",
+        json={"request": {"song": "Amazing Grace", "artist": "Traditional"}},
+    ).get_json()
+
+    assert payload["status"] == "awaiting_approval"
+    assert payload["artefacts"]["song_yaml"]["original_key"] == "unknown"
+    assert payload["artefacts"]["song_yaml"]["target_key"] == "unknown"
+    assert any(
+        "key is unknown" in item.lower()
+        for item in payload["artefacts"]["review_items"]
+    )
+
+
+def test_agent_run_unknown_source_key_with_target_does_not_transpose(monkeypatch, tmp_path):
+    _patch_runs(monkeypatch, tmp_path)
+    raw = _raw_song()
+    raw.pop("original_key")
+    _patch_search(monkeypatch, raw)
+    _patch_render_subprocess(monkeypatch)
+
+    payload = make_client().post(
+        "/api/agent/runs",
+        json={
+            "request": {
+                "song": "Amazing Grace",
+                "artist": "Traditional",
+                "key": "A",
+            }
+        },
+    ).get_json()
+
+    assert payload["status"] == "awaiting_approval"
+    artefacts = payload["artefacts"]
+    assert artefacts["song_yaml"]["original_key"] == "unknown"
+    assert artefacts["song_yaml"]["target_key"] == "unknown"
+    transposition = artefacts["transposition"]
+    assert transposition["changed"] is False
+    assert transposition["review_required"] is True
+    assert transposition["from_key"] == "unknown"
+    assert any(
+        "not transposed to requested key 'A'" in item
+        for item in artefacts["review_items"]
+    )
+    chords = artefacts["song_yaml"]["sections"]["Verse 1"]["lines"][0]["chords"]
+    assert chords[0]["chord"] == "G"
 
 
 def test_agent_run_returns_needs_input_when_song_missing(monkeypatch, tmp_path):

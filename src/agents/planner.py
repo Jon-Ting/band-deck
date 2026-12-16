@@ -10,6 +10,7 @@ from src.agents.config import get_agent_limits, get_ai_mode
 from src.agents.contracts import (
     DETERMINISTIC,
     DETERMINISTIC_FALLBACK,
+    PROMPT_VERSION,
     PlanStep,
 )
 from src.agents.library_agent import (
@@ -99,6 +100,7 @@ def _base_record(
     requested_mode: str,
     active_mode: str,
     fallback_reason: str | None,
+    model: str | None = None,
 ) -> dict[str, Any]:
     now = utc_now()
     return {
@@ -107,6 +109,8 @@ def _base_record(
         "goal_description": description,
         "mode": active_mode,
         "requested_mode": requested_mode,
+        "model": model,
+        "prompt_version": PROMPT_VERSION if model else None,
         "fallback_reason": fallback_reason,
         "status": "needs_input",
         "created_at": now,
@@ -133,6 +137,7 @@ def build_plan_record(
     requested_mode, active_mode, active_provider, fallback_reason = _resolve_ai(
         payload, provider
     )
+    model_name = str(getattr(active_provider, "model", "") or "") or None
     goal_input = str(payload.get("goal") or G1_GOAL).strip().lower()
     if goal_input in G2_GOAL_ALIASES:
         return _build_g2_plan_record(
@@ -141,6 +146,7 @@ def build_plan_record(
             requested_mode=requested_mode,
             active_mode=active_mode,
             fallback_reason=fallback_reason,
+            model=model_name,
         )
     if goal_input in G3_GOAL_ALIASES:
         return _build_g3_plan_record(
@@ -149,6 +155,7 @@ def build_plan_record(
             requested_mode=requested_mode,
             active_mode=active_mode,
             fallback_reason=fallback_reason,
+            model=model_name,
         )
     if goal_input in G4_GOAL_ALIASES:
         return _build_g4_plan_record(
@@ -157,6 +164,7 @@ def build_plan_record(
             requested_mode=requested_mode,
             active_mode=active_mode,
             fallback_reason=fallback_reason,
+            model=model_name,
         )
 
     record = _base_record(
@@ -165,6 +173,7 @@ def build_plan_record(
         requested_mode=requested_mode,
         active_mode=active_mode,
         fallback_reason=fallback_reason,
+        model=model_name,
     )
 
     if goal_input not in SUPPORTED_GOAL_ALIASES:
@@ -176,16 +185,19 @@ def build_plan_record(
         ]
         return record
 
+    provider_fallback_reason = fallback_reason
     intake_result, intake_fallback = intake_with_assist(
         payload,
         mode=active_mode,
         provider=active_provider,
     )
+    record["request_intake_source"] = intake_result.source
+    record["request_intake_model"] = intake_result.model
+    record["request_intake_prompt_version"] = intake_result.prompt_version
+    record["request_intake_fallback_reason"] = intake_result.fallback_reason
     if intake_fallback:
         fallback_reason = intake_fallback
-        active_mode = "off"
         record["fallback_reason"] = fallback_reason
-        record["mode"] = "off"
     if not intake_result.ok:
         record["request"] = intake_result.data.get("request") or {}
         record["questions"] = intake_result.data.get("questions") or [
@@ -199,9 +211,10 @@ def build_plan_record(
             record["fallback_reason"] = intake_result.fallback_reason
         return record
 
-    step_source = DETERMINISTIC_FALLBACK if fallback_reason else DETERMINISTIC
+    step_source = (
+        DETERMINISTIC_FALLBACK if provider_fallback_reason else DETERMINISTIC
+    )
     request = intake_result.data["request"]
-    record["request_intake_source"] = intake_result.source
     steps: list[PlanStep] = []
 
     def add_step(
@@ -236,8 +249,10 @@ def build_plan_record(
             "style": request["style"],
             "outputs": request["outputs"],
         },
-        source=None if fallback_reason else intake_result.source,
+        source=None if provider_fallback_reason else intake_result.source,
     )
+    steps[-1].model = intake_result.model
+    steps[-1].prompt_version = intake_result.prompt_version
     add_step(
         "song-research",
         "Find the song on the registered chord and lyric source.",
@@ -321,6 +336,7 @@ def _build_g2_plan_record(
     requested_mode: str,
     active_mode: str,
     fallback_reason: str | None,
+    model: str | None = None,
 ) -> dict[str, Any]:
     record = _base_record(
         G2_GOAL,
@@ -328,6 +344,7 @@ def _build_g2_plan_record(
         requested_mode=requested_mode,
         active_mode=active_mode,
         fallback_reason=fallback_reason,
+        model=model,
     )
 
     raw_request = payload.get("request") if isinstance(payload.get("request"), dict) else {}
@@ -446,6 +463,7 @@ def _build_g3_plan_record(
     requested_mode: str,
     active_mode: str,
     fallback_reason: str | None,
+    model: str | None = None,
 ) -> dict[str, Any]:
     record = _base_record(
         G3_GOAL,
@@ -453,6 +471,7 @@ def _build_g3_plan_record(
         requested_mode=requested_mode,
         active_mode=active_mode,
         fallback_reason=fallback_reason,
+        model=model,
     )
 
     raw_request = payload.get("request") if isinstance(payload.get("request"), dict) else {}
@@ -582,6 +601,7 @@ def _build_g4_plan_record(
     requested_mode: str,
     active_mode: str,
     fallback_reason: str | None,
+    model: str | None = None,
 ) -> dict[str, Any]:
     record = _base_record(
         G4_GOAL,
@@ -589,6 +609,7 @@ def _build_g4_plan_record(
         requested_mode=requested_mode,
         active_mode=active_mode,
         fallback_reason=fallback_reason,
+        model=model,
     )
 
     raw_request = payload.get("request") if isinstance(payload.get("request"), dict) else {}

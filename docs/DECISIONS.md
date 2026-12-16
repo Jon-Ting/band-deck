@@ -313,3 +313,32 @@ Phase 5 needs fixed product measures, protection against instructions in scraped
 - Injection detection uses a short list of phrase patterns and removes whole lines. Creative wording may not match, and a normal lyric line that matches is removed from the AI input only, not from the saved song.
 - Cost is an estimate. Default prices are placeholders and should be set to the provider's prices for real accounting.
 - The offline fixture set is small and covers G1 requests only. A larger set can be added without changing the harness.
+
+---
+
+## ADR-014 — Hardening follow-up after the Phase 5 assessment
+
+**Date**: Hardening review  
+**Status**: Active
+
+### Context
+A review of `docs/AGENTIC_PLAN.md` found gaps between the plan and the Phase 5 implementation: a failed request-intake call disabled AI for the rest of the run, uncited or uncertain song matches continued, missing keys became `C`, unsafe AI fix notes were shown, run records lacked model provenance, G4 details were missing from the UI, the time budget reset on approval, and retries were under-metered.
+
+### Decision
+- Keep the requested AI mode active after one step falls back. Only that step is marked `deterministic-fallback`; later AI steps still call the provider.
+- Stop with `needs_input` when a found song has no source URL or the AI match check is `uncertain`.
+- Use `unknown` plus a review item for missing keys in `metadata-source`, `chart-normalise`, and `transpose-key`; never default to `C`.
+- Reject unsafe AI fix notes (licence approval claims, ignore-issue text, or instruction-like phrases) and keep the deterministic fix notes.
+- Store top-level `model` and `prompt_version` and per-step `model`, `prompt_version`, and `duration_ms` in run records.
+- The goal panel shows G4 rights review details and sends the open deck for G4 goals even when the text contains "for".
+- Keep the elapsed time budget across approval, and meter each retry attempt and its usage in `MeteredProvider`.
+
+### Rationale
+- Per-step fallback keeps later AI steps available while keeping each result's source visible.
+- Stopping on weak citations or uncertain matches avoids using the wrong song or hiding an uncited source.
+- Provenance and correct metering make run records and cost limits trustworthy.
+
+### Trade-offs
+- An uncited song or uncertain match now needs a user answer instead of continuing with a note.
+- Retry attempts add to AI call counts and estimated cost; failed attempts without usage use an input-token estimate.
+- The time limit counts active run time across approval, not time spent waiting for the user.

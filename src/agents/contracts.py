@@ -8,6 +8,7 @@ from typing import Any
 DETERMINISTIC = "deterministic"
 DETERMINISTIC_FALLBACK = "deterministic-fallback"
 AI_ASSIST = "ai-assist"
+PROMPT_VERSION = "v1"
 ALLOWED_SIDE_EFFECTS = ("none", "approval-required")
 SKILL_NAME_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 
@@ -74,6 +75,8 @@ class SkillResult:
     source: str = DETERMINISTIC
     fallback_reason: str | None = None
     checks: list[dict[str, Any]] = field(default_factory=list)
+    model: str | None = None
+    prompt_version: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable dictionary for the result."""
@@ -94,6 +97,9 @@ class PlanStep:
     status: str = "planned"
     inputs: dict[str, Any] = field(default_factory=dict)
     result: dict[str, Any] | None = None
+    model: str | None = None
+    prompt_version: str | None = None
+    duration_ms: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable dictionary for the step."""

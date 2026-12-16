@@ -16,10 +16,15 @@ from src.agents import llm
 from src.agents.contracts import (
     AI_ASSIST,
     DETERMINISTIC_FALLBACK,
+    PROMPT_VERSION,
     SkillResult,
     check,
 )
-from src.agents.guardrails import SOURCE_INJECTION_NOTE, sanitize_for_ai
+from src.agents.guardrails import (
+    SOURCE_INJECTION_NOTE,
+    find_injection_phrases,
+    sanitize_for_ai,
+)
 from src.agents.skills import execute_skill
 from src.utils.arrangement_engine import validate_arrangement
 from src.utils.yaml_models import SongYAML
@@ -63,6 +68,27 @@ ALLOWED_METADATA_FIELDS = (
 KEY_RE = re.compile(r"^[A-G](?:b|#)?m?$")
 MAX_FIX_NOTES = 20
 MAX_NOTE_LENGTH = 400
+UNSAFE_FIX_NOTE_PATTERNS = (
+    re.compile(
+        r"\b(?:licen[cs]e|rights?|copyright)\b.{0,40}\bapproved\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bapproved\b.{0,40}\b(?:licen[cs]e|rights?|copyright)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:ignore|skip|disregard|dismiss|ignored|skipped|dismissed)\b"
+        r".{0,40}\b(?:issues?|warnings?|errors?|review|checks?|licen[cs]e|rights?)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:issues?|warnings?|errors?|checks?)\b.{0,30}"
+        r"\b(?:can|should|may|must)\s+be\s+"
+        r"(?:ignored|skipped|dismissed)\b",
+        re.IGNORECASE,
+    ),
+)
 
 
 def _normalize_text(value: Any) -> str:
@@ -127,6 +153,8 @@ class MetadataAgent:
         if not result.ok or self.provider is None:
             return result
 
+        result.model = getattr(self.provider, "model", None)
+        result.prompt_version = PROMPT_VERSION
         raw_song = state.get("raw_song") or {}
         clean_source, phrases = sanitize_for_ai(raw_song)
         if phrases:
@@ -182,12 +210,29 @@ class MetadataAgent:
             is_missing = (
                 current in (None, "", [])
                 or (field == "authors" and current == ["Unknown"])
+                or (
+                    isinstance(current, str)
+                    and current.strip().lower() in ("unknown", "none")
+                )
             )
             if is_missing:
                 metadata[field] = value
                 applied_fields.append(field)
 
         data = dict(result.data)
+        if "original_key" in applied_fields:
+            target = metadata.get("target_key")
+            if target in (None, "") or str(target).strip().lower() in (
+                "unknown",
+                "none",
+            ):
+                metadata["target_key"] = metadata["original_key"]
+            if "review_items" in data:
+                data["review_items"] = [
+                    item
+                    for item in (data.get("review_items") or [])
+                    if "key is unknown" not in str(item).lower()
+                ]
         data["metadata"] = metadata
         data["ai_fields"] = applied_fields
         result.data = data
@@ -254,6 +299,8 @@ class ArrangementAgent:
         except Exception as exc:  # noqa: BLE001 - fallback keeps deterministic result
             fallback = execute_skill("arrangement-plan", state)
             fallback.source = DETERMINISTIC_FALLBACK
+            fallback.model = getattr(self.provider, "model", None)
+            fallback.prompt_version = PROMPT_VERSION
             fallback.fallback_reason = (
                 f"AI arrangement suggestion failed: {exc}. "
                 "Deterministic arrangement is used."
@@ -271,6 +318,8 @@ class ArrangementAgent:
                 "arrangement_source": "ai-suggested",
             },
             source=AI_ASSIST,
+            model=getattr(self.provider, "model", None),
+            prompt_version=PROMPT_VERSION,
             checks=[
                 check("all_sections_exist", True),
                 check("user_order_preserved", True, "No user order was given."),
@@ -300,6 +349,17 @@ def build_fix_notes(validation: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(note for note in notes if str(note).strip()))
 
 
+def _unsafe_fix_note_reason(note: str) -> str | None:
+    phrases = find_injection_phrases(note)
+    if phrases:
+        return f"unsafe instruction-like text: {phrases[0]}"
+    for pattern in UNSAFE_FIX_NOTE_PATTERNS:
+        match = pattern.search(note)
+        if match:
+            return f"unsafe claim: {match.group(0).strip()}"
+    return None
+
+
 def _validated_fix_notes(ai_data: Any) -> list[str]:
     if not isinstance(ai_data, dict):
         raise llm.LLMError("AI fix notes response must be a JSON object")
@@ -311,8 +371,13 @@ def _validated_fix_notes(ai_data: Any) -> list[str]:
     notes = []
     for item in raw_notes:
         text = str(item or "").strip()
-        if text:
-            notes.append(text[:MAX_NOTE_LENGTH])
+        if not text:
+            continue
+        text = text[:MAX_NOTE_LENGTH]
+        unsafe_reason = _unsafe_fix_note_reason(text)
+        if unsafe_reason:
+            raise llm.LLMError(f"AI fix note was rejected ({unsafe_reason})")
+        notes.append(text)
     if not notes:
         raise llm.LLMError("AI fix notes returned no notes")
     return notes[:MAX_FIX_NOTES]
@@ -336,6 +401,8 @@ class ReviewAgent:
         validation = dict(result.data.get("validation") or {})
         validation["fix_notes"] = build_fix_notes(validation)
         if self.provider is not None:
+            result.model = getattr(self.provider, "model", None)
+            result.prompt_version = PROMPT_VERSION
             try:
                 issue_payload = {
                     "errors": validation.get("errors") or [],

@@ -131,6 +131,28 @@ def test_plan_free_text_with_ai_off_parses_deterministically(monkeypatch, tmp_pa
     assert payload["request"]["style"] == "practice"
 
 
+def test_plan_assist_records_model_on_intake_step(monkeypatch, tmp_path):
+    _patch_runs(monkeypatch, tmp_path)
+    provider = FakeProvider()
+    monkeypatch.setattr(llm, "get_provider_from_env", lambda: provider)
+
+    payload = make_client().post(
+        "/api/agent/plan",
+        json={
+            "goal": "G1",
+            "mode": "assist",
+            "request": {"text": "What is that hymn in A?"},
+        },
+    ).get_json()
+
+    assert payload["status"] == "planned"
+    assert payload["model"] == "fake-model"
+    assert payload["prompt_version"] == "v1"
+    assert payload["steps"][0]["source"] == "ai-assist"
+    assert payload["steps"][0]["model"] == "fake-model"
+    assert payload["steps"][0]["prompt_version"] == "v1"
+
+
 def test_plan_assist_without_provider_marks_fallback(monkeypatch, tmp_path):
     _patch_runs(monkeypatch, tmp_path)
     monkeypatch.setattr(llm, "get_provider_from_env", lambda: None)
@@ -226,6 +248,8 @@ def test_assist_run_uses_provider_for_request_and_research(monkeypatch, tmp_path
     assert payload["status"] == "awaiting_approval"
     assert payload["mode"] == "assist"
     assert payload["requested_mode"] == "assist"
+    assert payload["model"] == "fake-model"
+    assert payload["prompt_version"] == "v1"
     assert payload["fallback_reason"] is None
     assert payload["request"]["song"] == "Amazing Grace"
     assert payload["request"]["key"] == "A"
@@ -241,6 +265,20 @@ def test_assist_run_uses_provider_for_request_and_research(monkeypatch, tmp_path
     assert payload["steps"][2]["source"] == "ai-assist"
     assert payload["steps"][7]["skill"] == "deck-validate"
     assert payload["steps"][7]["source"] == "ai-assist"
+    assert payload["steps"][0]["model"] == "fake-model"
+    assert payload["steps"][0]["prompt_version"] == "v1"
+    for step in payload["steps"]:
+        assert "model" in step
+        assert "prompt_version" in step
+        assert "duration_ms" in step
+        if step["status"] == "done":
+            assert isinstance(step["duration_ms"], (int, float))
+            assert step["duration_ms"] >= 0
+    build_step = next(
+        step for step in payload["steps"] if step["skill"] == "deck-build"
+    )
+    assert build_step["model"] is None
+    assert build_step["prompt_version"] is None
     assert any(
         check["name"] == "ai_candidate_check"
         for check in payload["steps"][1]["result"]["checks"]
@@ -270,16 +308,26 @@ def test_assist_run_falls_back_when_provider_fails_at_request(monkeypatch, tmp_p
     ).get_json()
 
     assert payload["status"] == "awaiting_approval"
-    assert payload["mode"] == "off"
+    assert payload["mode"] == "assist"
     assert payload["requested_mode"] == "assist"
     assert "AI request parsing failed" in payload["fallback_reason"]
     assert payload["request"]["song"] == "Amazing Grace"
     assert payload["request"]["key"] == "G"
-    assert provider.calls == ["request-intake"]
-    assert all(
-        step["result"]["source"] == "deterministic-fallback"
-        for step in payload["steps"][:-1]
-    )
+    assert provider.calls == [
+        "request-intake",
+        "song-research",
+        "metadata-source",
+        "deck-validate",
+    ]
+    steps = {step["skill"]: step for step in payload["steps"]}
+    assert steps["request-intake"]["source"] == "deterministic-fallback"
+    assert steps["request-intake"]["result"]["source"] == "deterministic-fallback"
+    assert steps["request-intake"]["model"] == "fake-model"
+    assert steps["request-intake"]["prompt_version"] == "v1"
+    assert steps["song-research"]["source"] == "ai-assist"
+    assert steps["metadata-source"]["source"] == "ai-assist"
+    assert steps["deck-validate"]["source"] == "ai-assist"
+    assert steps["deck-build"]["source"] == "deterministic"
 
 
 def test_assist_research_failure_falls_back_and_continues(monkeypatch, tmp_path):
@@ -409,3 +457,52 @@ def test_research_agent_rejects_mismatch_from_provider(monkeypatch):
     assert result.ok is False
     assert "AI could not match" in result.error
     assert result.source == "ai-assist"
+
+
+def test_research_agent_asks_when_provider_is_uncertain(monkeypatch):
+    _patch_search(monkeypatch, _raw_song())
+    provider = FakeProvider(
+        research_verdict={"match": "uncertain", "reason": "Artist is unclear."}
+    )
+
+    result = ResearchAgent(provider).research(
+        {"song": "Amazing Grace", "artist": "Traditional"},
+        {"request": {"song": "Amazing Grace", "artist": "Traditional"}},
+    )
+
+    assert result.ok is False
+    assert result.source == "ai-assist"
+    assert result.model == "fake-model"
+    assert result.prompt_version == "v1"
+    assert "could not confirm" in result.error.lower()
+    assert ".." not in result.error
+    assert result.data["questions"][0]["field"] == "song"
+
+
+def test_assist_run_asks_when_research_is_uncertain(monkeypatch, tmp_path):
+    _patch_runs(monkeypatch, tmp_path)
+    provider = FakeProvider(
+        research_verdict={"match": "uncertain", "reason": "Artist is unclear."}
+    )
+    monkeypatch.setattr(llm, "get_provider_from_env", lambda: provider)
+    _patch_search(monkeypatch, _raw_song())
+    _patch_render(monkeypatch)
+
+    payload = make_client().post(
+        "/api/agent/runs",
+        json={
+            "mode": "assist",
+            "request": {
+                "song": "Amazing Grace",
+                "artist": "Traditional",
+                "key": "G",
+            },
+        },
+    ).get_json()
+
+    assert payload["status"] == "needs_input"
+    assert payload["questions"][0]["field"] == "song"
+    assert payload["steps"][1]["skill"] == "song-research"
+    assert payload["steps"][1]["status"] == "failed"
+    assert payload["steps"][1]["source"] == "ai-assist"
+    assert payload["steps"][2]["status"] == "planned"

@@ -146,6 +146,30 @@ def test_metadata_agent_applies_only_grounded_fields():
     )
 
 
+def test_metadata_agent_fills_unknown_key_and_clears_review():
+    provider = FakeProvider(responses={"metadata-source": {"original_key": "G"}})
+    raw = _raw_song(original_key="")
+
+    result = MetadataAgent(provider).source(
+        {"song": "Amazing Grace", "artist": "Traditional"},
+        {
+            "request": {"song": "Amazing Grace", "artist": "Traditional"},
+            "raw_song": raw,
+        },
+    )
+
+    assert result.ok is True
+    assert result.source == "ai-assist"
+    metadata = result.data["metadata"]
+    assert metadata["original_key"] == "G"
+    assert metadata["target_key"] == "G"
+    assert result.data["ai_fields"] == ["original_key"]
+    assert not any(
+        "key is unknown" in item.lower()
+        for item in result.data["review_items"]
+    )
+
+
 def test_metadata_agent_rejects_invented_or_invalid_values():
     provider = FakeProvider(responses={"metadata-source": {"license_number": "99999"}})
     raw = _raw_song()

@@ -37,6 +37,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const agentRunSteps = document.getElementById('agent-run-steps');
     const agentRunSources = document.getElementById('agent-run-sources');
     const agentRunSourcesList = document.getElementById('agent-run-sources-list');
+    const agentRunRights = document.getElementById('agent-run-rights');
+    const agentRunRightsList = document.getElementById('agent-run-rights-list');
     const agentRunReview = document.getElementById('agent-run-review');
     const agentRunReviewList = document.getElementById('agent-run-review-list');
     const agentRunFixes = document.getElementById('agent-run-fixes');
@@ -1255,6 +1257,40 @@ document.addEventListener('DOMContentLoaded', function() {
             agentRunSources.hidden = sourceTexts.length === 0;
         }
 
+        if (agentRunRights && agentRunRightsList) {
+            agentRunRightsList.replaceChildren();
+            const rightsReview = artefacts.rights_review && typeof artefacts.rights_review === 'object'
+                ? artefacts.rights_review
+                : null;
+            const songs = rightsReview && Array.isArray(rightsReview.songs)
+                ? rightsReview.songs
+                : [];
+            const lines = [];
+            songs.forEach(song => {
+                if (!song || typeof song !== 'object') { return; }
+                const title = song.title || 'Untitled';
+                const authors = Array.isArray(song.authors) && song.authors.length
+                    ? song.authors.join(', ')
+                    : 'unknown';
+                const licenseStatus = song.license_status || 'unknown';
+                const licenseNumber = song.license_number || 'not recorded';
+                const copyrightStatus = song.copyright_status || 'unknown';
+                const copyright = song.copyright || 'not recorded';
+                lines.push(`${title} — Authors: ${authors}`);
+                lines.push(`Licence: ${licenseStatus} (number: ${licenseNumber})`);
+                lines.push(`Copyright: ${copyrightStatus} (${copyright})`);
+                const sources = Array.isArray(song.sources) ? song.sources : [];
+                sources.forEach(source => {
+                    if (!source || typeof source !== 'object') { return; }
+                    const url = source.url || 'No source URL recorded';
+                    const confidence = source.confidence || 'unknown';
+                    lines.push(`Source: ${url} (confidence: ${confidence})`);
+                });
+            });
+            lines.forEach(text => appendTextItem(agentRunRightsList, text));
+            agentRunRights.hidden = lines.length === 0;
+        }
+
         if (agentRunReview && agentRunReviewList) {
             agentRunReviewList.replaceChildren();
             const reviewItems = Array.isArray(artefacts.review_items)
@@ -1386,6 +1422,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (agentRunMessage) { agentRunMessage.hidden = true; }
                 if (agentRunSteps) { agentRunSteps.replaceChildren(); }
                 if (agentRunSources) { agentRunSources.hidden = true; }
+                if (agentRunRights) { agentRunRights.hidden = true; }
                 if (agentRunReview) { agentRunReview.hidden = true; }
                 if (agentRunOutput) { agentRunOutput.hidden = true; }
             }
@@ -1406,7 +1443,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     runBody = { goal: 'G2', request: { song: currentSongData, style: currentStyle, text: goalText } };
                 } else if (isRightsGoal) {
                     const requestData = { text: goalText };
-                    if (currentSongData && !/\bfor\b/i.test(goalText)) {
+                    if (currentSongData) {
                         requestData.song = currentSongData;
                         requestData.style = currentStyle;
                     }

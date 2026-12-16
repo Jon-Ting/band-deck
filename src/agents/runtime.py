@@ -233,12 +233,23 @@ def _run_step(
         return ResearchAgent(provider).research(state.get("request") or {}, state)
     if skill == "request-intake":
         result = execute_skill("request-intake", state)
-        if (
-            record.get("request_intake_source") == AI_ASSIST
-            and result.ok
-        ):
+        intake_source = record.get("request_intake_source")
+        if intake_source == AI_ASSIST and result.ok:
             result.source = AI_ASSIST
             result.checks.append({"name": "ai_request_parse", "passed": True})
+        elif intake_source == DETERMINISTIC_FALLBACK:
+            reason = (
+                record.get("request_intake_fallback_reason")
+                or record.get("fallback_reason")
+            )
+            result.source = DETERMINISTIC_FALLBACK
+            if reason:
+                result.fallback_reason = reason
+                result.checks.append(
+                    {"name": "ai_request_parse", "passed": False, "detail": reason}
+                )
+        result.model = record.get("request_intake_model")
+        result.prompt_version = record.get("request_intake_prompt_version")
         return result
     if skill == "metadata-source" and ai_active:
         return MetadataAgent(provider).source(state.get("request") or {}, state)
@@ -280,8 +291,22 @@ def _execute_record(
             return record
 
     limits = limits or record.get("limits") or get_agent_limits()
+    prior_metrics = (
+        record.get("metrics") if isinstance(record.get("metrics"), dict) else {}
+    )
     if run_started is None:
-        run_started = time.monotonic()
+        phase_started = time.monotonic()
+        elapsed_base_ms = float(prior_metrics.get("elapsed_ms") or 0.0)
+    else:
+        phase_started = run_started
+        elapsed_base_ms = 0.0
+
+    def elapsed_ms_now() -> float:
+        return (
+            elapsed_base_ms
+            + max(0.0, time.monotonic() - phase_started) * 1000.0
+        )
+
     max_steps = int(limits.get("max_steps") or 0)
     max_seconds = float(limits.get("max_seconds") or 0.0)
     step_count = len(record.get("steps") or [])
@@ -295,12 +320,11 @@ def _execute_record(
         record["metrics"] = _build_metrics(
             record,
             provider=provider,
-            elapsed_ms=(time.monotonic() - run_started) * 1000.0,
+            elapsed_ms=elapsed_ms_now(),
         )
         write_run(record)
         return record
 
-    fallback_reason = record.get("fallback_reason")
     active_mode = record.get("mode") or "off"
     status = "failed"
     pending_step: int | None = None
@@ -308,7 +332,7 @@ def _execute_record(
     for step in record.get("steps") or []:
         if step.get("status") == "done":
             continue
-        if max_seconds and (time.monotonic() - run_started) >= max_seconds:
+        if max_seconds and (elapsed_ms_now() / 1000.0) >= max_seconds:
             record["error"] = (
                 f"The run reached the time limit of {max_seconds:g} seconds "
                 f"at step {step.get('step_id')}."
@@ -341,6 +365,7 @@ def _execute_record(
                 pending_step = step["step_id"]
                 break
 
+        step_started = time.perf_counter()
         result = _run_step(
             step,
             state,
@@ -348,25 +373,48 @@ def _execute_record(
             active_mode=active_mode,
             provider=provider,
         )
+        step_duration_ms = round(
+            (time.perf_counter() - step_started) * 1000.0, 2
+        )
+        planned_source = step.get("source")
         serialized = _json_safe(result.to_dict())
-        if result.fallback_reason:
+        if result.fallback_reason and not record.get("fallback_reason"):
             record["fallback_reason"] = result.fallback_reason
-        if fallback_reason and serialized.get("source") == DETERMINISTIC:
+        if (
+            serialized.get("source") == DETERMINISTIC
+            and planned_source == DETERMINISTIC_FALLBACK
+        ):
+            reason = (
+                record.get("fallback_reason")
+                or "Deterministic fallback is used."
+            )
             serialized["source"] = DETERMINISTIC_FALLBACK
-            serialized["fallback_reason"] = fallback_reason
+            serialized["fallback_reason"] = reason
             step["source"] = DETERMINISTIC_FALLBACK
         else:
             step["source"] = result.source
         step["result"] = serialized
         step["status"] = "done" if result.ok else "failed"
+        step["model"] = result.model
+        step["prompt_version"] = result.prompt_version
+        step["duration_ms"] = step_duration_ms
 
         if not result.ok:
             record["error"] = result.error
-            status = (
-                "needs_input"
-                if step["skill"] == "request-intake"
-                else "failed"
+            questions = (
+                result.data.get("questions")
+                if isinstance(result.data, dict)
+                else None
             )
+            if isinstance(questions, list) and questions:
+                record["questions"] = list(questions)
+                status = "needs_input"
+            else:
+                status = (
+                    "needs_input"
+                    if step["skill"] == "request-intake"
+                    else "failed"
+                )
             break
 
         for key, value in result.data.items():
@@ -414,7 +462,7 @@ def _execute_record(
     record["metrics"] = _build_metrics(
         record,
         provider=provider,
-        elapsed_ms=(time.monotonic() - run_started) * 1000.0,
+        elapsed_ms=elapsed_ms_now(),
     )
     write_run(record)
     return record
@@ -459,7 +507,7 @@ def _build_metrics(
         elif source == AI_ASSIST:
             ai_steps += 1
     return {
-        "elapsed_ms": round(float(prior.get("elapsed_ms") or 0.0) + max(0.0, elapsed_ms), 2),
+        "elapsed_ms": round(max(0.0, elapsed_ms), 2),
         "step_count": len(steps),
         "executed_steps": len(executed),
         "ai_steps": ai_steps,

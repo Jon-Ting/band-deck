@@ -440,6 +440,28 @@ def test_g4_rights_review_and_export_on_approval(monkeypatch, tmp_path):
     assert again.status_code == 409
 
 
+def test_g4_uses_open_deck_when_text_contains_for(monkeypatch, tmp_path):
+    _patch_runs(monkeypatch, tmp_path)
+    song = _song_fixture()
+
+    run = make_client().post(
+        "/api/agent/runs",
+        json={
+            "goal": "G4",
+            "request": {
+                "text": "Check sources and rights for this deck",
+                "song": asdict(song),
+            },
+        },
+    ).get_json()
+
+    assert run["status"] == "awaiting_approval"
+    assert run["request"]["song_yaml"]["title"] == "Amazing Grace"
+    entry = run["artefacts"]["rights_review"]["songs"][0]
+    assert entry["title"] == "Amazing Grace"
+    assert entry["license_status"] == "missing"
+
+
 def test_g4_supports_saved_slides_and_asks_when_missing(monkeypatch, tmp_path):
     _patch_runs(monkeypatch, tmp_path)
     _patch_slides(monkeypatch)

@@ -63,6 +63,18 @@ class OpenAICompatibleProvider:
         self.attempts = 0
         self.last_usage: dict[str, int] = {}
 
+    def complete_json_once(
+        self,
+        *,
+        system: str,
+        user: str,
+        purpose: str = "",
+    ) -> dict[str, Any]:
+        """Make one request attempt and return one JSON object."""
+        self.attempts += 1
+        self.last_usage = {}
+        return self._complete_once(system=system, user=user, purpose=purpose)
+
     def complete_json(
         self,
         *,
@@ -73,9 +85,10 @@ class OpenAICompatibleProvider:
         """Call the chat completions endpoint and return one JSON object."""
         last_error: LLMError | None = None
         for attempt in range(self.max_retries + 1):
-            self.attempts += 1
             try:
-                return self._complete_once(system=system, user=user, purpose=purpose)
+                return self.complete_json_once(
+                    system=system, user=user, purpose=purpose
+                )
             except LLMError as exc:
                 last_error = exc
                 if attempt >= self.max_retries:
@@ -122,18 +135,20 @@ class OpenAICompatibleProvider:
         except Exception as exc:  # noqa: BLE001 - provider failures become LLMError
             raise LLMError(f"AI provider request failed for {purpose or 'request'}: {exc}") from exc
 
+        usage = body.get("usage") if isinstance(body, dict) else None
+        if isinstance(usage, dict):
+            try:
+                self.last_usage = {
+                    "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+                    "completion_tokens": int(usage.get("completion_tokens") or 0),
+                }
+            except (TypeError, ValueError):
+                self.last_usage = {}
         try:
             content = body["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError("AI provider response did not contain message content") from exc
-        parsed = parse_json_object(content)
-        usage = body.get("usage") if isinstance(body, dict) else None
-        if isinstance(usage, dict):
-            self.last_usage = {
-                "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-                "completion_tokens": int(usage.get("completion_tokens") or 0),
-            }
-        return parsed
+        return parse_json_object(content)
 
 
 class MeteredProvider:
@@ -165,13 +180,7 @@ class MeteredProvider:
         self.estimated_cost_usd = 0.0
         self.latency_ms = 0.0
 
-    def complete_json(
-        self,
-        *,
-        system: str,
-        user: str,
-        purpose: str = "",
-    ) -> dict[str, Any]:
+    def _enforce_limits(self) -> None:
         if self.calls >= self.max_calls:
             raise LLMError(
                 f"AI call limit reached ({self.max_calls} calls). "
@@ -184,28 +193,82 @@ class MeteredProvider:
                 "Deterministic fallback is used."
             )
 
+    def _attempt(
+        self,
+        call: Any,
+        *,
+        system: str,
+        user: str,
+        purpose: str,
+    ) -> dict[str, Any]:
         self.calls += 1
         started = time.perf_counter()
-        result = self.provider.complete_json(
+        result: dict[str, Any] | None = None
+        succeeded = False
+        try:
+            result = call(system=system, user=user, purpose=purpose)
+            succeeded = True
+            return result
+        finally:
+            self.latency_ms += (time.perf_counter() - started) * 1000.0
+            usage_result = (
+                (result if isinstance(result, dict) else {})
+                if succeeded
+                else None
+            )
+            prompt_tokens, completion_tokens = _usage_tokens(
+                self.provider,
+                system=system,
+                user=user,
+                result=usage_result,
+            )
+            self.prompt_tokens += prompt_tokens
+            self.completion_tokens += completion_tokens
+            self.estimated_cost_usd += (
+                prompt_tokens / 1000.0 * self.price_input_per_1k
+                + completion_tokens / 1000.0 * self.price_output_per_1k
+            )
+
+    def complete_json(
+        self,
+        *,
+        system: str,
+        user: str,
+        purpose: str = "",
+    ) -> dict[str, Any]:
+        attempt_once = getattr(self.provider, "complete_json_once", None)
+        if callable(attempt_once):
+            retries = max(
+                0, int(getattr(self.provider, "max_retries", 0) or 0)
+            )
+            last_error: LLMError | None = None
+            for attempt in range(retries + 1):
+                self._enforce_limits()
+                try:
+                    return self._attempt(
+                        attempt_once,
+                        system=system,
+                        user=user,
+                        purpose=purpose,
+                    )
+                except LLMError as exc:
+                    last_error = exc
+                    if attempt >= retries:
+                        break
+            if last_error is None:
+                last_error = LLMError("AI provider request failed")
+            if retries:
+                raise LLMError(
+                    f"{last_error} (after {retries + 1} attempts)"
+                ) from last_error
+            raise last_error
+        self._enforce_limits()
+        return self._attempt(
+            self.provider.complete_json,
             system=system,
             user=user,
             purpose=purpose,
         )
-        self.latency_ms += (time.perf_counter() - started) * 1000.0
-
-        prompt_tokens, completion_tokens = _usage_tokens(
-            self.provider,
-            system=system,
-            user=user,
-            result=result,
-        )
-        self.prompt_tokens += prompt_tokens
-        self.completion_tokens += completion_tokens
-        self.estimated_cost_usd += (
-            prompt_tokens / 1000.0 * self.price_input_per_1k
-            + completion_tokens / 1000.0 * self.price_output_per_1k
-        )
-        return result
 
     def usage(self) -> dict[str, Any]:
         """Return a JSON-safe snapshot of the metered provider usage."""
@@ -223,7 +286,7 @@ def _usage_tokens(
     *,
     system: str,
     user: str,
-    result: dict[str, Any],
+    result: dict[str, Any] | None,
 ) -> tuple[int, int]:
     usage = getattr(provider, "last_usage", None)
     if isinstance(usage, dict):
@@ -233,12 +296,13 @@ def _usage_tokens(
             return max(0, prompt), max(0, completion)
     # Estimate when a provider does not report token usage.
     prompt_estimate = max(1, (len(system) + len(user)) // 4)
+    if result is None:
+        return prompt_estimate, 0
     try:
         completion_text = json.dumps(result, ensure_ascii=False, default=str)
     except (TypeError, ValueError):
         completion_text = str(result)
-    completion_estimate = max(1, len(completion_text) // 4)
-    return prompt_estimate, completion_estimate
+    return prompt_estimate, max(1, len(completion_text) // 4)
 
 
 def get_usage(provider: Any) -> dict[str, Any]:

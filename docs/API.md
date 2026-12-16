@@ -248,7 +248,7 @@ Build a plan for one goal and write a run record to `data/runs/<run_id>.json`. T
 - `goal` is optional and defaults to `G1`. Use `G2` (also `fix a deck` or `improve a deck`) to fix a deck. A G2 request needs either `request.song` (a SongYAML object), `request.song_yaml`, or `request.slide_id`.
 - Use `G3` (also `build a set` or `setlist`) to build a set from saved slides. A G3 request needs `request.slide_ids` (ordered saved slide ids) or `request.songs` (saved song titles, or a comma-separated string). Free text such as `Build a set with Amazing Grace and Holy Holy Holy` is parsed deterministically. Set `suggest_order: true` (or write `suggest an order`) to let AI propose the order when available; the order must be a full permutation of the resolved slides. An unknown or unclear song returns `status: "needs_input"`.
 - Use `G4` (also `check sources and rights`) to review sources and rights. A G4 request needs `request.song` / `request.song_yaml` (an open deck), `request.slide_id`, `request.slide_ids`, or `request.songs`. Free text such as `Check sources and rights for Amazing Grace` is parsed deterministically.
-- `mode` is optional and defaults to `BAND_DECK_AI_MODE` (`off` when unset). `assist` and `agent` use the AI provider when `BAND_DECK_AI_BASE_URL`, `BAND_DECK_AI_API_KEY`, and `BAND_DECK_AI_MODEL` are set. Without a provider, or when the provider fails, the request uses deterministic planning and sets `fallback_reason`.
+- `mode` is optional and defaults to `BAND_DECK_AI_MODE` (`off` when unset). `assist` and `agent` use the AI provider when `BAND_DECK_AI_BASE_URL`, `BAND_DECK_AI_API_KEY`, and `BAND_DECK_AI_MODEL` are set. Without a provider, the request uses deterministic planning for all steps and sets `fallback_reason`. When a provider is set, a failed AI step falls back for that step only, and later AI steps still use the provider.
 - `request` accepts form fields at the top level as well. Either `song` or free text in `text` is required to produce a plan. Simple free text such as `Make a practice deck for Amazing Grace in G` is parsed deterministically when AI is off.
 - `suggest_arrangement: true` lets AI propose a section order when the user gives no order. The order is checked before it is used.
 - `style` is `practice`, `performance`, or `simple` (default `practice`).
@@ -261,17 +261,19 @@ Build a plan for one goal and write a run record to `data/runs/<run_id>.json`. T
   "goal": "G1",
   "mode": "off",
   "requested_mode": "off",
+  "model": null,
+  "prompt_version": null,
   "status": "planned",
   "request": {"song": "Amazing Grace", "key": "G", "style": "practice", "outputs": ["yaml", "marp", "html"]},
   "questions": [],
   "fallback_reason": null,
   "steps": [
-    {"step_id": 1, "skill": "request-intake", "mode": "deterministic", "source": "deterministic", "requires_approval": false, "status": "planned"}
+    {"step_id": 1, "skill": "request-intake", "mode": "deterministic", "source": "deterministic", "requires_approval": false, "status": "planned", "model": null, "prompt_version": null, "duration_ms": null}
   ]
 }
 ```
 
-Each step includes `skill`, `goal`, `reason`, `inputs`, `mode`, `source`, `requires_approval`, `status`, and `result` (`null` until execution). `source` is `deterministic`, `ai-assist`, or `deterministic-fallback`. `library-store`, the G2 `deck-fix` apply step, the G3 `setlist-compile` compile step, and the G4 `rights-review` export step always have `requires_approval: true`.
+Each step includes `skill`, `goal`, `reason`, `inputs`, `mode`, `source`, `requires_approval`, `status`, `model`, `prompt_version`, `duration_ms`, and `result` (`null` until execution). `source` is `deterministic`, `ai-assist`, or `deterministic-fallback`. `model` and `prompt_version` are set when that step uses AI; `duration_ms` is recorded when the step runs. The run record also stores the top-level `model` and `prompt_version` when AI is active. `library-store`, the G2 `deck-fix` apply step, the G3 `setlist-compile` compile step, and the G4 `rights-review` export step always have `requires_approval: true`.
 
 If a required field is missing or invalid, the response is still `200 OK` with `status: "needs_input"`, empty `steps`, and a `questions` list. A non-object JSON body returns `400`.
 
@@ -279,7 +281,9 @@ If a required field is missing or invalid, the response is still `200 OK` with `
 
 ### `POST /api/agent/runs`
 
-Plan and execute one G1-G4 goal. In `assist` or `agent` mode with a configured AI provider, AI assists with request parsing, the song candidate check, metadata extraction (grounded in the source data only), arrangement suggestions (only when asked), plain-language fix notes, and setlist order suggestions (only when asked). Every AI step falls back to deterministic code if the provider fails or the result fails a deterministic check. Side effects stop at the approval gate.
+Plan and execute one G1-G4 goal. In `assist` or `agent` mode with a configured AI provider, AI assists with request parsing, the song candidate check, metadata extraction (grounded in the source data only), arrangement suggestions (only when asked), plain-language fix notes, and setlist order suggestions (only when asked). Every AI step falls back to deterministic code if the provider fails or the result fails a deterministic check, and a single failed step does not turn off AI for later steps. Side effects stop at the approval gate.
+
+A found song without a source URL, or an AI match check that returns `uncertain`, stops the run with `status: "needs_input"` and a question. Missing keys stay `unknown` and add review items; they never default to `C`. Unsafe AI fix notes (for example, text that claims a licence is approved or says issues can be ignored) are rejected, and the deterministic fix notes are used.
 
 **Request Body** — same shape as `POST /api/agent/plan`.
 
@@ -288,11 +292,11 @@ Plan and execute one G1-G4 goal. In `assist` or `agent` mode with a configured A
 - `status: "awaiting_approval"` when all steps before `library-store` pass (G1), when fixes are proposed (G2), when the ordered set is proposed (G3), or when the rights review is ready (G4). `pending_step` names the step that needs approval. No slide is saved, no fix is applied, no deck is compiled, and no review file is written.
 - `status: "needs_review"` when validation returns errors. `library-store` is marked `blocked`.
 - `status: "failed"` when a skill fails (for example, song not found or Marp CLI missing). `error` explains why.
-- `status: "needs_input"` when the request is missing a song, deck data, or saved slides.
+- `status: "needs_input"` when the request is missing a song, deck data, or saved slides, or when a found song has no citation URL or an uncertain match.
 
 `artefacts` contains `canonical_yaml`, `song_yaml`, `sources`, `marp_markdown`, `html_content`, `slide_count`, `validation`, `transposition`, `arrangement_source`, `review_items`, `fixes`, `applied_fixes`, `style`, `saved_slide`, `slide_ids`, `setlist`, `setlist_order_source`, `compiled_path`, `rights_review`, and `export_path`. `validation.fix_notes` lists plain-language fix suggestions; `validation.plain_fix_notes` holds the AI wording when AI assist succeeded.
 
-Run records also include `limits` (`max_steps`, `max_seconds`, `max_ai_calls`, `max_ai_cost_usd`, `ai_retries`, and AI price settings) and `metrics` (`elapsed_ms`, `step_count`, `executed_steps`, `ai_steps`, `fallback_steps`, `llm_calls`, `prompt_tokens`, `completion_tokens`, `estimated_cost_usd`, and `llm_latency_ms`). A plan longer than `max_steps` returns `status: "failed"` with a clear error. A run that reaches `max_seconds` stops with `status: "failed"`. An AI call that would exceed `max_ai_calls` or `max_ai_cost_usd` falls back to deterministic code for that step and records the reason.
+Run records also include `limits` (`max_steps`, `max_seconds`, `max_ai_calls`, `max_ai_cost_usd`, `ai_retries`, and AI price settings) and `metrics` (`elapsed_ms`, `step_count`, `executed_steps`, `ai_steps`, `fallback_steps`, `llm_calls`, `prompt_tokens`, `completion_tokens`, `estimated_cost_usd`, and `llm_latency_ms`). Each step stores `model`, `prompt_version`, and `duration_ms` when it runs. A plan longer than `max_steps` returns `status: "failed"` with a clear error. A run that reaches `max_seconds` stops with `status: "failed"`; the elapsed time budget is kept across approval. An AI call that would exceed `max_ai_calls` or `max_ai_cost_usd` falls back to deterministic code for that step and records the reason. Each retry attempt counts as an AI call and adds its token usage when reported, or an input estimate when it is not.
 
 ---
 

@@ -40,6 +40,11 @@ VALID_OUTPUTS = ("yaml", "marp", "html")
 DEFAULT_OUTPUTS = ["yaml", "marp", "html"]
 
 
+def _clean_key(value: Any) -> str:
+    text = str(value).strip() if value not in (None, "") else ""
+    return "" if text.lower() in ("", "none", "unknown") else text
+
+
 def execute_skill(skill_name: str, state: dict[str, Any]) -> SkillResult:
     """Run one deterministic skill executor and return a typed result."""
     executor = EXECUTORS.get(skill_name)
@@ -236,6 +241,32 @@ def _song_research(state: dict[str, Any]) -> SkillResult:
     ]
     if injection_phrases:
         review_items.append(SOURCE_INJECTION_NOTE)
+    checks = [
+        check("candidate_found", True),
+        check("source_url_recorded", bool(source_url)),
+        check(
+            "source_text_checked",
+            not injection_phrases,
+            ", ".join(injection_phrases),
+        ),
+    ]
+    if not source_url:
+        question = (
+            f"I found '{song}', but the source has no URL. "
+            "Add a source URL or choose another source."
+        )
+        return SkillResult(
+            skill="song-research",
+            ok=False,
+            error=question,
+            data={
+                "raw_song": raw_song,
+                "source_records": source_records,
+                "review_items": review_items,
+                "questions": [{"field": "source", "question": question}],
+            },
+            checks=checks,
+        )
     return SkillResult(
         skill="song-research",
         ok=True,
@@ -244,15 +275,7 @@ def _song_research(state: dict[str, Any]) -> SkillResult:
             "source_records": source_records,
             "review_items": review_items,
         },
-        checks=[
-            check("candidate_found", True),
-            check("source_url_recorded", bool(source_url)),
-            check(
-                "source_text_checked",
-                not injection_phrases,
-                ", ".join(injection_phrases),
-            ),
-        ],
+        checks=checks,
     )
 
 
@@ -271,7 +294,13 @@ def _metadata_source(state: dict[str, Any]) -> SkillResult:
     artist = str(raw_song.get("artist") or request_data.get("artist") or "").strip()
     authors = [artist] if artist else ["Unknown"]
     requested_key = request_data.get("key")
-    original_key = raw_song.get("original_key") or raw_song.get("key")
+    if requested_key not in (None, ""):
+        requested_key = str(requested_key).strip() or None
+    original_key = _clean_key(raw_song.get("original_key")) or _clean_key(
+        raw_song.get("key")
+    )
+    original_key_value = original_key or "unknown"
+    target_key_value = requested_key or original_key or "unknown"
     license_value = raw_song.get("license_number") or raw_song.get("ccli_number")
     if license_value is not None:
         license_value = str(license_value)
@@ -283,8 +312,8 @@ def _metadata_source(state: dict[str, Any]) -> SkillResult:
         "artist": artist or None,
         "license_number": license_value,
         "copyright": raw_song.get("copyright"),
-        "original_key": original_key,
-        "target_key": requested_key or original_key or "C",
+        "original_key": original_key_value,
+        "target_key": target_key_value,
         "bpm": raw_song.get("bpm"),
         "time_signature": raw_song.get("time_signature"),
         "capo": raw_song.get("capo"),
@@ -314,10 +343,24 @@ def _metadata_source(state: dict[str, Any]) -> SkillResult:
         ],
     }
 
+    review_items: list[str] = []
+    if original_key_value == "unknown":
+        review_items.append(
+            "Original key is unknown. Check the key before you use this deck."
+        )
+    if target_key_value == "unknown":
+        review_items.append(
+            "Target key is unknown. Choose a key before you use this deck."
+        )
+
     return SkillResult(
         skill="metadata-source",
         ok=True,
-        data={"metadata": metadata, "sources": sources},
+        data={
+            "metadata": metadata,
+            "sources": sources,
+            "review_items": review_items,
+        },
         checks=[
             check("no_invented_metadata", True),
             check("sources_recorded", True),
@@ -338,10 +381,10 @@ def _chart_normalise(state: dict[str, Any]) -> SkillResult:
         )
 
     source_key = (
-        metadata.get("original_key")
-        or raw_song.get("original_key")
-        or raw_song.get("key")
-        or "C"
+        _clean_key(metadata.get("original_key"))
+        or _clean_key(raw_song.get("original_key"))
+        or _clean_key(raw_song.get("key"))
+        or "unknown"
     )
     try:
         song = convert_to_yaml(raw_song, target_key=source_key)
@@ -376,6 +419,8 @@ def _chart_normalise(state: dict[str, Any]) -> SkillResult:
         value = metadata.get(field_name)
         if value not in (None, ""):
             setattr(song, field_name, value)
+    if not song.original_key:
+        song.original_key = "unknown"
 
     source_urls: list[str] = []
     if isinstance(state.get("sources"), dict):
@@ -396,6 +441,10 @@ def _chart_normalise(state: dict[str, Any]) -> SkillResult:
 
     warnings: list[str] = []
     review_items: list[str] = []
+    if source_key.lower() == "unknown":
+        review_items.append(
+            "Original key is unknown. Check the key before you use this deck."
+        )
     if invalid_chords:
         detail = ", ".join(dict.fromkeys(invalid_chords))
         warnings.append(f"Invalid chord symbols: {detail}")
@@ -424,7 +473,14 @@ def _transpose_key(state: dict[str, Any]) -> SkillResult:
         )
 
     requested_key = request_data.get("key")
+    source_key = str(song.original_key or "").strip()
+    source_known = bool(source_key and KEY_RE.fullmatch(source_key))
     if not requested_key:
+        review_items = []
+        if not source_known:
+            review_items.append(
+                "Original key is unknown. Check the key before you use this deck."
+            )
         return SkillResult(
             skill="transpose-key",
             ok=True,
@@ -436,11 +492,11 @@ def _transpose_key(state: dict[str, Any]) -> SkillResult:
                     "to_key": song.target_key,
                     "semitones": 0,
                     "changed": False,
-                    "review_required": False,
+                    "review_required": not source_known,
                 },
-                "review_items": [],
+                "review_items": review_items,
             },
-            checks=[check("source_key_known", True)],
+            checks=[check("source_key_known", source_known)],
         )
 
     requested_key = str(requested_key).strip()
@@ -452,8 +508,6 @@ def _transpose_key(state: dict[str, Any]) -> SkillResult:
             checks=[check("invalid_target_key", False)],
         )
 
-    source_key = str(song.original_key or "").strip()
-    source_known = bool(source_key and KEY_RE.fullmatch(source_key))
     if not source_known:
         review_item = (
             f"Original key is unknown. Chords were not transposed to requested key '{requested_key}'."

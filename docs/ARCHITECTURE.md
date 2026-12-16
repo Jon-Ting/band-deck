@@ -69,16 +69,16 @@ Flask App
 - `skills/definitions.py` — the skill manifests: the ten Phase-1 skills (`request-intake`, `song-research`, `metadata-source`, `chart-normalise`, `transpose-key`, `arrangement-plan`, `deck-build`, `deck-validate`, `library-store`, `setlist-compile`) plus `deck-fix` from Phase 3 and `rights-review` from Phase 4.
 - `skills/registry.py` — validated skill lookup.
 - `skills/executors.py` — deterministic skill executors that wrap the existing utilities.
-- `planner.py` — G1-G4 planners; reads `BAND_DECK_AI_MODE` (default `off`) and marks fallback when a requested mode cannot use AI.
-- `runtime.py` — plan, run, and approve manager for `POST /api/agent/plan`, `POST /api/agent/runs`, `GET /api/agent/runs/<id>`, `POST /api/agent/runs/<id>/approve`, and the G3/G4 file downloads. It enforces step and time limits and stores `limits` and `metrics` in each run record.
+- `planner.py` — G1-G4 planners; reads `BAND_DECK_AI_MODE` (default `off`) and marks fallback when a requested mode cannot use AI. A single failed AI step falls back for that step only; later AI steps stay active.
+- `runtime.py` — plan, run, and approve manager for `POST /api/agent/plan`, `POST /api/agent/runs`, `GET /api/agent/runs/<id>`, `POST /api/agent/runs/<id>/approve`, and the G3/G4 file downloads. It enforces step and time limits, keeps the elapsed time budget across approval, and stores `limits`, `metrics`, and per-step `model`, `prompt_version`, and `duration_ms` in each run record.
 - `runs.py` — JSON run records in `data/runs/<run_id>.json`.
 - `config.py` — AI mode, provider, and limit environment settings.
-- `llm.py` — optional OpenAI-compatible JSON completion adapter (`BAND_DECK_AI_BASE_URL`, `BAND_DECK_AI_API_KEY`, `BAND_DECK_AI_MODEL`), with one retry by default and a `MeteredProvider` wrapper for AI call and cost limits.
+- `llm.py` — optional OpenAI-compatible JSON completion adapter (`BAND_DECK_AI_BASE_URL`, `BAND_DECK_AI_API_KEY`, `BAND_DECK_AI_MODEL`), with one retry by default and a `MeteredProvider` wrapper for AI call and cost limits. The wrapper meters each retry attempt and failed-attempt usage.
 - `guardrails.py` — detects instruction-like phrases in untrusted scraped text, replaces matching lines before AI calls, and adds a review note.
 - `evaluation.py` / `eval_fixtures.json` — offline evaluation harness and fixed G1 fixtures that report match, validation, edit, fallback, latency, and cost measures without network or Marp calls.
 - `conductor.py` — optional AI request parsing with structured-field precedence and deterministic fallback.
 - `research_agent.py` — research step with an optional AI candidate match check and deterministic fallback.
-- `improvement_agent.py` — optional AI metadata extraction (grounded in source data), arrangement suggestion (only when asked), and plain-language fix notes. Every AI result must pass a deterministic check or the step falls back.
+- `improvement_agent.py` — optional AI metadata extraction (grounded in source data), arrangement suggestion (only when asked), and plain-language fix notes. Every AI result must pass a deterministic check or the step falls back. Unsafe fix notes that claim a licence is approved or say issues can be ignored are rejected.
 - `deck_fixes.py` — deterministic G2 fix rules (prune missing arrangement references, restore a missing target key, switch deck type for overflow) and the check that runs before each fix is applied.
 - `library_agent.py` — deterministic saved-slide title/id resolution, setlist and rights text parsing, and an optional AI set order suggestion. The AI order must use each resolved slide exactly once, or the step falls back to the given order.
 - `rights_review.py` — deterministic G4 source and rights summary (sources, confidence, licence and copyright status, review items) and JSON export under `data/exports/`.
@@ -184,7 +184,7 @@ data/exports/         ← G4 rights review exports (rights-review-<uuid>.json)
 - No framework, no build step.
 - Communicates with the Flask API via `fetch()`.
 - Live preview is rendered by loading the `html_content` field returned by `POST /api/preview` (and `/api/regenerate` after edits) into an `<iframe srcdoc="…">` in the editor pane.
-- The goal panel at the top calls `POST /api/agent/runs`. It shows the step list, source labels (`AI assist`, `Deterministic`, or fallback), sources, review items, proposed fixes, and the result list with download links for a compiled setlist or rights review export. The Approve button calls `POST /api/agent/runs/<id>/approve` to save a deck, apply fixes, compile a setlist, or export a rights review. When a deck is ready, it loads the same preview and editors. Goals that start with "fix" or "improve" use G2; "build/make a set" or "setlist" goals use G3; "check sources/rights" goals use G4; other goals use G1.
+- The goal panel at the top calls `POST /api/agent/runs`. It shows the step list, source labels (`AI assist`, `Deterministic`, or fallback), sources, G4 rights review details (authors, licence and copyright status, source URLs, and confidence), review items, proposed fixes, and the result list with download links for a compiled setlist or rights review export. The Approve button calls `POST /api/agent/runs/<id>/approve` to save a deck, apply fixes, compile a setlist, or export a rights review. When a deck is ready, it loads the same preview and editors. Goals that start with "fix" or "improve" use G2; "build/make a set" or "setlist" goals use G3; "check sources/rights" goals use G4 and include the open deck when one is loaded; other goals use G1.
 - The Checks panel shows fix notes from validation next to errors, warnings, overflow, and licensing.
 
 ---
