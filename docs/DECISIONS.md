@@ -230,3 +230,86 @@ Worship Together has no page for the traditional "Amazing Grace", so the G1 run 
 - A live song search needs network access to one of the public sources.
 - The Node.js path fix relies on a versioned folder name such as `v24.18.1`; a Node.js 18+ system install on `PATH` needs no fix.
 - AI mode remains available through the API and environment, but the goal panel does not show the raw mode value.
+
+---
+
+## ADR-011 — Phase 3 improvement agents, G2 fix flow, and approval endpoint
+
+**Date**: Phase 3 implementation  
+**Status**: Active
+
+### Context
+Phase 2 left several AI roles unused (`metadata-source`, `arrangement-plan`, `deck-validate`), had no G2 goal, and had no way to approve the pending `library-store` step. Users could see validation warnings but had to fix them by hand.
+
+### Decision
+- Add `src/agents/improvement_agent.py`. `MetadataAgent` accepts AI metadata only when every value appears in the source data and passes basic type and key checks. `ArrangementAgent` asks AI for a section order only when the request sets `suggest_arrangement`, and checks the order with `validate_arrangement` and a full-section check. `ReviewAgent` adds deterministic `fix_notes` to validation and stores AI wording in `plain_fix_notes`; the verdict and all deterministic lists stay unchanged.
+- Add the `deck-fix` skill and `src/agents/deck_fixes.py`. Proposed fixes are small typed changes: prune arrangement references to missing sections, set a missing target key from the original key, or switch to a deck type with more room when overflow is found. Each fix is checked again when it is applied, and lyrics must stay identical.
+- Add goal G2 (`fix a deck`): `deck-validate` → `deck-fix` (propose) → `deck-fix` (apply, approval required) → `deck-build`. The run stops at the apply step. Approval applies only validated fixes, re-validates, rebuilds the preview, and updates the saved slide when `slide_id` was given.
+- Add `POST /api/agent/runs/<run_id>/approve`. G1 approval runs `library-store`; G2 approval applies fixes. The run record stays stored with the new status and artefacts.
+- `library-store` now passes the full structured song to `save_slide`, so an approved G1 save writes real YAML, Marp, and HTML artefacts.
+- The goal panel adds an Approve button, a proposed-fix list, and G2 routing for goals that start with "fix" or "improve". The Checks panel shows fix notes.
+
+### Rationale
+- Validation, transposition, rendering, storage, and licence verdicts stay deterministic.
+- AI output never reaches the song data without a deterministic check in front of it.
+- Approval is recorded in the run record before any side effect runs.
+
+### Trade-offs
+- G2 fixes cover only issues that can be fixed without inventing content. Invalid chords, missing authors, and licence gaps stay as review items.
+- AI metadata extraction reads only the stored source data, not the live web page, so it can add only fields that the scraper already captured.
+- A G2 run stops for approval even when no automatic fix is proposed; the user still sees the validation review items.
+
+---
+
+## ADR-012 — Phase 4 library agent (G3 setlist), rights review (G4), and export
+
+**Date**: Phase 4 implementation  
+**Status**: Active
+
+### Context
+Users could save slides and compile selected slides by hand, but the agent layer only handled G1 and G2. There was no goal to build a set from saved slides, no AI order suggestion, and no exportable source and rights review list.
+
+### Decision
+- Add `src/agents/library_agent.py`. Saved slides are resolved by exact title (with an optional artist check and a substring fallback) or by slide id. An unclear or missing match returns a question, not a guess. Simple setlist and rights requests are parsed deterministically.
+- Add goal G3 (`build a set` / `setlist`): `setlist-compile` proposes the resolved order (no side effects), then `setlist-compile` compiles the HTML deck only after approval. AI may suggest the order only when `suggest_order` is set or the text asks for one. An AI order must be a full permutation of the resolved slide ids; otherwise the given order is used and the step is marked fallback.
+- Add the `rights-review` skill and `src/agents/rights_review.py`. It builds a deterministic summary per song: authors, licence number, copyright, source URLs with confidence, licence and copyright status, and items that need a human check. Missing facts never become facts. The export step writes a JSON file under `data/exports/` only after approval.
+- Add goal G4 (`check sources and rights`): `rights-review` collects the summary, then `rights-review` exports it on approval. G4 accepts an open deck (`song` / `song_yaml`), a saved slide id, an ordered list of slide ids, or saved song titles.
+- Add `GET /api/agent/runs/<run_id>/compiled` and `GET /api/agent/runs/<run_id>/export` to download the G3 deck and G4 review file. `library-store`, `setlist-compile` (compile step), and `rights-review` (export step) keep `side_effects: approval-required`.
+- The goal panel routes G3 and G4 text goals, shows the setlist entries and download links after approval, and changes the Approve button label for compile and export steps.
+
+### Rationale
+- Order suggestions and rights facts stay checked by deterministic code. AI cannot add songs, reorder to a partial list, or mark a licence as approved.
+- Both new side effects (compile and export) follow the same approval gate as save and fix apply.
+- Exports are plain JSON so they can be read, stored, or attached to a service plan.
+
+### Trade-offs
+- Title matching is simple. Two saved slides with the same title return a question; the user must use a slide id.
+- Free-text setlist splitting uses commas and "and", so a title that contains "and" needs an explicit `songs` list or `slide_ids`.
+- The rights review reads stored song data only. It does not fetch live pages or check a licence database.
+
+---
+
+## ADR-013 — Phase 5 offline evaluation, prompt-injection guards, retries, and limits
+
+**Date**: Phase 5 implementation  
+**Status**: Active
+
+### Context
+Phase 5 needs fixed product measures, protection against instructions in scraped pages, and hard limits so a run cannot use unbounded steps, time, AI calls, or AI spend.
+
+### Decision
+- Add `src/agents/guardrails.py`. It detects common instruction-like phrases in untrusted data, replaces matching lines with a marker before the data goes to a model, and returns a review item when found. Song research, metadata extraction, research checks, arrangement suggestions, review notes, and setlist order prompts all mark untrusted data and use the cleaned copy.
+- Add a retry rule to `OpenAICompatibleProvider`: one retry by default (`BAND_DECK_AI_RETRIES`, default `1`) for a failed request or invalid JSON. Final failures still become a per-step deterministic fallback.
+- Add `MeteredProvider` in `src/agents/llm.py`. It counts AI calls, prompt and completion tokens, latency, and estimated cost, and enforces `BAND_DECK_AI_MAX_CALLS` and `BAND_DECK_AI_MAX_COST_USD`. Token counts come from provider usage when present; otherwise they use a simple character estimate. Prices come from `BAND_DECK_AI_PRICE_INPUT_PER_1K` and `BAND_DECK_AI_PRICE_OUTPUT_PER_1K`.
+- Enforce plan and run limits in `runtime.py`: `BAND_DECK_AGENT_MAX_STEPS` and `BAND_DECK_AGENT_MAX_SECONDS`. A plan that is too long, or a run that runs out of time, stops with a clear error before the next side effect. Run records store `limits` and `metrics` (`elapsed_ms`, `step_count`, `executed_steps`, `ai_steps`, `fallback_steps`, `llm_calls`, token counts, `estimated_cost_usd`, and `llm_latency_ms`).
+- Add `src/agents/eval_fixtures.json` (fixed offline G1 song requests and song fixtures) and `src/agents/evaluation.py`. The harness patches song search and preview rendering, writes run records to a temporary folder, makes no network or Marp calls, and reports match rate, validation pass rate, edit count, fallback rate, latency, and estimated cost.
+
+### Rationale
+- Scraped lyric and chord pages must never direct agent behavior. Cleaning untrusted text and keeping every deterministic check in place limits the effect of an injection.
+- Per-step fallback keeps the flow usable when a limit is reached; the fallback source label and reason stay visible in the run record.
+- Fixed offline fixtures give repeatable measures without network flakiness or cost.
+
+### Trade-offs
+- Injection detection uses a short list of phrase patterns and removes whole lines. Creative wording may not match, and a normal lyric line that matches is removed from the AI input only, not from the saved song.
+- Cost is an estimate. Default prices are placeholders and should be set to the provider's prices for real accounting.
+- The offline fixture set is small and covers G1 requests only. A larger set can be added without changing the harness.

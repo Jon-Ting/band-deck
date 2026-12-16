@@ -94,6 +94,10 @@ class FakeProvider:
             return dict(self.request_data)
         if purpose == "song-research":
             return dict(self.research_verdict)
+        if purpose == "metadata-source":
+            return {"authors": ["Traditional"]}
+        if purpose == "deck-validate":
+            return {"fix_notes": ["Check the licence details before you use this deck."]}
         raise AssertionError(f"Unexpected purpose: {purpose}")
 
 
@@ -225,10 +229,18 @@ def test_assist_run_uses_provider_for_request_and_research(monkeypatch, tmp_path
     assert payload["fallback_reason"] is None
     assert payload["request"]["song"] == "Amazing Grace"
     assert payload["request"]["key"] == "A"
-    assert provider.calls == ["request-intake", "song-research"]
+    assert provider.calls == [
+        "request-intake",
+        "song-research",
+        "metadata-source",
+        "deck-validate",
+    ]
     assert payload["steps"][0]["source"] == "ai-assist"
     assert payload["steps"][0]["result"]["source"] == "ai-assist"
     assert payload["steps"][1]["result"]["source"] == "ai-assist"
+    assert payload["steps"][2]["source"] == "ai-assist"
+    assert payload["steps"][7]["skill"] == "deck-validate"
+    assert payload["steps"][7]["source"] == "ai-assist"
     assert any(
         check["name"] == "ai_candidate_check"
         for check in payload["steps"][1]["result"]["checks"]
@@ -236,6 +248,10 @@ def test_assist_run_uses_provider_for_request_and_research(monkeypatch, tmp_path
     assert payload["artefacts"]["song_yaml"]["target_key"] == "A"
     assert payload["artefacts"]["sources"]["lyrics_chords"]
     assert payload["artefacts"]["html_content"].startswith("<html>")
+    assert payload["artefacts"]["validation"]["fix_notes"]
+    assert payload["artefacts"]["validation"]["plain_fix_notes"] == [
+        "Check the licence details before you use this deck."
+    ]
 
 
 def test_assist_run_falls_back_when_provider_fails_at_request(monkeypatch, tmp_path):
@@ -287,7 +303,12 @@ def test_assist_research_failure_falls_back_and_continues(monkeypatch, tmp_path)
     assert payload["steps"][1]["status"] == "done"
     assert payload["steps"][1]["source"] == "deterministic-fallback"
     assert payload["steps"][1]["result"]["source"] == "deterministic-fallback"
-    assert provider.calls == ["request-intake", "song-research"]
+    assert provider.calls == [
+        "request-intake",
+        "song-research",
+        "metadata-source",
+        "deck-validate",
+    ]
 
 
 def _clear_ai_env(monkeypatch):

@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any, Protocol
 
 import requests
 
-from src.agents.config import get_ai_config
+from src.agents.config import get_agent_limits, get_ai_config
 
 
 class LLMError(RuntimeError):
@@ -37,7 +38,11 @@ class LLMProvider(Protocol):
 
 
 class OpenAICompatibleProvider:
-    """Small OpenAI-compatible JSON completion client."""
+    """Small OpenAI-compatible JSON completion client.
+
+    One failed or invalid response is retried by default. Retries are set by
+    ``BAND_DECK_AI_RETRIES`` (default 1).
+    """
 
     def __init__(
         self,
@@ -47,12 +52,16 @@ class OpenAICompatibleProvider:
         model: str,
         timeout: float = 20.0,
         http_post: Any | None = None,
+        max_retries: int = 1,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
         self.timeout = timeout
         self._http_post = http_post or requests.post
+        self.max_retries = max(0, int(max_retries))
+        self.attempts = 0
+        self.last_usage: dict[str, int] = {}
 
     def complete_json(
         self,
@@ -62,6 +71,30 @@ class OpenAICompatibleProvider:
         purpose: str = "",
     ) -> dict[str, Any]:
         """Call the chat completions endpoint and return one JSON object."""
+        last_error: LLMError | None = None
+        for attempt in range(self.max_retries + 1):
+            self.attempts += 1
+            try:
+                return self._complete_once(system=system, user=user, purpose=purpose)
+            except LLMError as exc:
+                last_error = exc
+                if attempt >= self.max_retries:
+                    break
+        if last_error is None:
+            last_error = LLMError("AI provider request failed")
+        if self.max_retries:
+            raise LLMError(
+                f"{last_error} (after {self.max_retries + 1} attempts)"
+            ) from last_error
+        raise last_error
+
+    def _complete_once(
+        self,
+        *,
+        system: str,
+        user: str,
+        purpose: str,
+    ) -> dict[str, Any]:
         url = f"{self.base_url}/chat/completions"
         payload = {
             "model": self.model,
@@ -93,7 +126,142 @@ class OpenAICompatibleProvider:
             content = body["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError("AI provider response did not contain message content") from exc
-        return parse_json_object(content)
+        parsed = parse_json_object(content)
+        usage = body.get("usage") if isinstance(body, dict) else None
+        if isinstance(usage, dict):
+            self.last_usage = {
+                "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+                "completion_tokens": int(usage.get("completion_tokens") or 0),
+            }
+        return parsed
+
+
+class MeteredProvider:
+    """Wrap a provider to count AI calls, tokens, cost, and latency.
+
+    The wrapper enforces the AI call limit and AI cost limit from the agent
+    configuration. When a limit is reached it raises ``LLMError`` so the
+    calling agent falls back to deterministic code.
+    """
+
+    def __init__(
+        self,
+        provider: LLMProvider,
+        *,
+        max_calls: int,
+        max_cost_usd: float,
+        price_input_per_1k: float,
+        price_output_per_1k: float,
+    ) -> None:
+        self.provider = provider
+        self.model = getattr(provider, "model", "metered")
+        self.max_calls = max(0, int(max_calls))
+        self.max_cost_usd = max(0.0, float(max_cost_usd))
+        self.price_input_per_1k = max(0.0, float(price_input_per_1k))
+        self.price_output_per_1k = max(0.0, float(price_output_per_1k))
+        self.calls = 0
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
+        self.estimated_cost_usd = 0.0
+        self.latency_ms = 0.0
+
+    def complete_json(
+        self,
+        *,
+        system: str,
+        user: str,
+        purpose: str = "",
+    ) -> dict[str, Any]:
+        if self.calls >= self.max_calls:
+            raise LLMError(
+                f"AI call limit reached ({self.max_calls} calls). "
+                "Deterministic fallback is used."
+            )
+        if self.estimated_cost_usd >= self.max_cost_usd:
+            raise LLMError(
+                "AI cost limit reached "
+                f"(${self.estimated_cost_usd:.4f} of ${self.max_cost_usd:.4f}). "
+                "Deterministic fallback is used."
+            )
+
+        self.calls += 1
+        started = time.perf_counter()
+        result = self.provider.complete_json(
+            system=system,
+            user=user,
+            purpose=purpose,
+        )
+        self.latency_ms += (time.perf_counter() - started) * 1000.0
+
+        prompt_tokens, completion_tokens = _usage_tokens(
+            self.provider,
+            system=system,
+            user=user,
+            result=result,
+        )
+        self.prompt_tokens += prompt_tokens
+        self.completion_tokens += completion_tokens
+        self.estimated_cost_usd += (
+            prompt_tokens / 1000.0 * self.price_input_per_1k
+            + completion_tokens / 1000.0 * self.price_output_per_1k
+        )
+        return result
+
+    def usage(self) -> dict[str, Any]:
+        """Return a JSON-safe snapshot of the metered provider usage."""
+        return {
+            "calls": self.calls,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "estimated_cost_usd": round(self.estimated_cost_usd, 6),
+            "latency_ms": round(self.latency_ms, 2),
+        }
+
+
+def _usage_tokens(
+    provider: Any,
+    *,
+    system: str,
+    user: str,
+    result: dict[str, Any],
+) -> tuple[int, int]:
+    usage = getattr(provider, "last_usage", None)
+    if isinstance(usage, dict):
+        prompt = usage.get("prompt_tokens")
+        completion = usage.get("completion_tokens")
+        if isinstance(prompt, int) and isinstance(completion, int):
+            return max(0, prompt), max(0, completion)
+    # Estimate when a provider does not report token usage.
+    prompt_estimate = max(1, (len(system) + len(user)) // 4)
+    try:
+        completion_text = json.dumps(result, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        completion_text = str(result)
+    completion_estimate = max(1, len(completion_text) // 4)
+    return prompt_estimate, completion_estimate
+
+
+def get_usage(provider: Any) -> dict[str, Any]:
+    """Return usage totals for a provider, or zeros when none are available."""
+    if provider is None:
+        return {
+            "calls": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "estimated_cost_usd": 0.0,
+            "latency_ms": 0.0,
+        }
+    if isinstance(provider, MeteredProvider):
+        return provider.usage()
+    calls = getattr(provider, "calls", None)
+    count = len(calls) if isinstance(calls, list) else int(getattr(provider, "call_count", 0) or 0)
+    return {
+        "calls": count,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_ms": 0.0,
+    }
 
 
 def parse_json_object(content: Any) -> dict[str, Any]:
@@ -121,9 +289,11 @@ def get_provider_from_env() -> LLMProvider | None:
     config = get_ai_config()
     if config is None:
         return None
+    limits = get_agent_limits()
     return OpenAICompatibleProvider(
         base_url=str(config["base_url"]),
         api_key=str(config["api_key"]),
         model=str(config["model"]),
         timeout=float(config["timeout"]),
+        max_retries=int(limits["ai_retries"]),
     )

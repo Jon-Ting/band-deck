@@ -23,6 +23,25 @@ Search → chordpro_parser → SongYAML → marp_generator → html_renderer →
 | `compiler.py` | Bundle saved slides → single HTML deck with index |
 | `slide_storage.py` | UUID-based save/list/get/update/delete |
 | `migration.py` | Backfill YAML/Marp/HTML for legacy slides (idempotent) |
+| `skill_adapter.py` | `SongYAML` ↔ canonical deck shape for `band-deck-slide-generator/` |
+
+## Agent Layer (`src/agents/`)
+
+| Module | Purpose |
+|---|---|
+| `planner.py` | Deterministic G1 (make a deck), G2 (fix a deck), G3 (build a set), and G4 (check sources and rights) plans |
+| `runtime.py` | Plan, run, and approve runs; JSON records in `data/runs/`; compiled deck and export file lookup |
+| `conductor.py` | Optional AI request parsing with deterministic fallback |
+| `research_agent.py` | Optional AI song match check |
+| `improvement_agent.py` | Optional AI metadata, arrangement, and fix-note help |
+| `deck_fixes.py` | Deterministic G2 fix proposals and validation |
+| `library_agent.py` | Resolve saved slides, parse setlist and rights requests, optional AI set order suggestion |
+| `rights_review.py` | Deterministic G4 source and rights review summary and JSON export |
+| `guardrails.py` | Detect and redact prompt-injection lines in untrusted scraped text |
+| `evaluation.py` / `eval_fixtures.json` | Offline evaluation fixtures and metrics (match, validation, edits, fallback, latency, cost) |
+| `skills/` | Skill manifests, registry, and deterministic executors |
+| `config.py` / `llm.py` | AI mode, limits, OpenAI-compatible provider adapter, retry and metering |
+| `runs.py` / `contracts.py` | Run record storage and shared dataclasses |
 
 ## API (`/api/*`)
 
@@ -39,10 +58,17 @@ Search → chordpro_parser → SongYAML → marp_generator → html_renderer →
 | `GET` | `/saved_slide/<id>/download/<format>` | Download yaml / marp / html / pdf |
 | `DELETE/PUT` | `/saved_slide/<id>` | Delete or update a slide |
 | `POST` | `/compile` | Combine slides → single HTML deck |
+| `GET` | `/ai/status` | AI mode and provider configuration status |
+| `POST` | `/agent/plan` | Goal G1-G4 → plan only (no side effects) |
+| `POST` | `/agent/runs` | Run a G1-G4 goal; stops at approval gates |
+| `GET` | `/agent/runs/<id>` | Get a stored run record |
+| `POST` | `/agent/runs/<id>/approve` | Approve the pending save, fix apply, compile, or export |
+| `GET` | `/agent/runs/<id>/compiled` | Download the compiled setlist deck (G3) |
+| `GET` | `/agent/runs/<id>/export` | Download the rights review JSON (G4) |
 
 ## Conventions
 
 - Song title: prefer `search_name` (user input) over `title` (scraped).
 - Business logic in `src/utils/` only; route handlers are thin wrappers.
 - Save formats: `{yaml, marp, html}` always; `{pdf, pptx}` are opt-in (generated via Marp CLI; PPTX requires Marp Core v3+ to support `--pptx`).
-- `data/saved_slides/` is runtime data — never commit its contents.
+- `data/saved_slides/`, `data/runs/`, and `data/exports/` are runtime data — never commit their contents.

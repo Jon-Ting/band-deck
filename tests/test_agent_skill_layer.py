@@ -33,8 +33,10 @@ EXPECTED_SKILLS = [
     "arrangement-plan",
     "deck-build",
     "deck-validate",
+    "deck-fix",
     "library-store",
     "setlist-compile",
+    "rights-review",
 ]
 
 
@@ -136,7 +138,7 @@ def _skill_names(plan_payload: dict) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def test_default_registry_contains_ten_valid_skills():
+def test_default_registry_contains_expected_valid_skills():
     registry = build_default_registry()
 
     assert registry.names() == EXPECTED_SKILLS

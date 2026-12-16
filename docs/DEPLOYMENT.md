@@ -99,8 +99,15 @@ Band-Deck reads optional agent settings from the environment. AI is off by defau
 | `BAND_DECK_AI_API_KEY` | unset | API key for the provider. Never commit this value. |
 | `BAND_DECK_AI_MODEL` | unset | Model name accepted by the provider. |
 | `BAND_DECK_AI_TIMEOUT` | `20` | Request timeout in seconds. |
+| `BAND_DECK_AI_RETRIES` | `1` | Retries after a failed or invalid AI response. Set `0` for no retry. |
+| `BAND_DECK_AGENT_MAX_STEPS` | `12` | Maximum plan steps for one run. A larger plan stops with `status: "failed"`. |
+| `BAND_DECK_AGENT_MAX_SECONDS` | `60` | Time limit for one run in seconds. |
+| `BAND_DECK_AI_MAX_CALLS` | `8` | Maximum AI calls for one run. Later AI steps fall back to deterministic code. |
+| `BAND_DECK_AI_MAX_COST_USD` | `0.50` | Estimated AI cost limit for one run. Later AI steps fall back to deterministic code. |
+| `BAND_DECK_AI_PRICE_INPUT_PER_1K` | `0.0005` | Estimated price per 1,000 prompt tokens. Set to your provider price. |
+| `BAND_DECK_AI_PRICE_OUTPUT_PER_1K` | `0.0015` | Estimated price per 1,000 completion tokens. Set to your provider price. |
 
-AI assist runs only when the mode is `assist` or `agent` and all three provider values are set. If a provider call fails, the run falls back to deterministic steps and records the reason. `BAND_DECK_AI_MODE=off` never makes a model call.
+AI assist runs only when the mode is `assist` or `agent` and all three provider values are set. If a provider call fails, the run falls back to deterministic steps and records the reason. `BAND_DECK_AI_MODE=off` never makes a model call. Step, time, AI call, and AI cost limits are stored in each run record with the run metrics (`limits` and `metrics`).
 
 ---
 

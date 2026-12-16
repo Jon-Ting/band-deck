@@ -228,7 +228,7 @@ AI is available only when `BAND_DECK_AI_MODE` is `assist` or `agent` and the bas
 
 ### `POST /api/agent/plan`
 
-Build a plan for one goal (G1: make one deck) and write a run record to `data/runs/<run_id>.json`. This endpoint runs no song search, no render, and no save.
+Build a plan for one goal and write a run record to `data/runs/<run_id>.json`. This endpoint runs no song search, no render, no compile, no export, and no save. Supported goals: `G1` (make one deck), `G2` (fix an open deck or a saved slide), `G3` (build a set from saved slides), and `G4` (check sources and rights).
 
 **Request Body** — JSON:
 ```json
@@ -245,9 +245,12 @@ Build a plan for one goal (G1: make one deck) and write a run record to `data/ru
 }
 ```
 
-- `goal` is optional and defaults to `G1`.
+- `goal` is optional and defaults to `G1`. Use `G2` (also `fix a deck` or `improve a deck`) to fix a deck. A G2 request needs either `request.song` (a SongYAML object), `request.song_yaml`, or `request.slide_id`.
+- Use `G3` (also `build a set` or `setlist`) to build a set from saved slides. A G3 request needs `request.slide_ids` (ordered saved slide ids) or `request.songs` (saved song titles, or a comma-separated string). Free text such as `Build a set with Amazing Grace and Holy Holy Holy` is parsed deterministically. Set `suggest_order: true` (or write `suggest an order`) to let AI propose the order when available; the order must be a full permutation of the resolved slides. An unknown or unclear song returns `status: "needs_input"`.
+- Use `G4` (also `check sources and rights`) to review sources and rights. A G4 request needs `request.song` / `request.song_yaml` (an open deck), `request.slide_id`, `request.slide_ids`, or `request.songs`. Free text such as `Check sources and rights for Amazing Grace` is parsed deterministically.
 - `mode` is optional and defaults to `BAND_DECK_AI_MODE` (`off` when unset). `assist` and `agent` use the AI provider when `BAND_DECK_AI_BASE_URL`, `BAND_DECK_AI_API_KEY`, and `BAND_DECK_AI_MODEL` are set. Without a provider, or when the provider fails, the request uses deterministic planning and sets `fallback_reason`.
 - `request` accepts form fields at the top level as well. Either `song` or free text in `text` is required to produce a plan. Simple free text such as `Make a practice deck for Amazing Grace in G` is parsed deterministically when AI is off.
+- `suggest_arrangement: true` lets AI propose a section order when the user gives no order. The order is checked before it is used.
 - `style` is `practice`, `performance`, or `simple` (default `practice`).
 - `outputs` defaults to `["yaml", "marp", "html"]`.
 
@@ -268,7 +271,7 @@ Build a plan for one goal (G1: make one deck) and write a run record to `data/ru
 }
 ```
 
-Each step includes `skill`, `goal`, `reason`, `inputs`, `mode`, `source`, `requires_approval`, `status`, and `result` (`null` until execution). `source` is `deterministic`, `ai-assist`, or `deterministic-fallback`. `library-store` always has `requires_approval: true`.
+Each step includes `skill`, `goal`, `reason`, `inputs`, `mode`, `source`, `requires_approval`, `status`, and `result` (`null` until execution). `source` is `deterministic`, `ai-assist`, or `deterministic-fallback`. `library-store`, the G2 `deck-fix` apply step, the G3 `setlist-compile` compile step, and the G4 `rights-review` export step always have `requires_approval: true`.
 
 If a required field is missing or invalid, the response is still `200 OK` with `status: "needs_input"`, empty `steps`, and a `questions` list. A non-object JSON body returns `400`.
 
@@ -276,24 +279,51 @@ If a required field is missing or invalid, the response is still `200 OK` with `
 
 ### `POST /api/agent/runs`
 
-Plan and execute one G1 goal. In `assist` or `agent` mode with a configured AI provider, AI assists with request parsing and the song candidate check. Every AI step falls back to deterministic code if the provider fails. Side effects stop at the approval gate.
+Plan and execute one G1-G4 goal. In `assist` or `agent` mode with a configured AI provider, AI assists with request parsing, the song candidate check, metadata extraction (grounded in the source data only), arrangement suggestions (only when asked), plain-language fix notes, and setlist order suggestions (only when asked). Every AI step falls back to deterministic code if the provider fails or the result fails a deterministic check. Side effects stop at the approval gate.
 
 **Request Body** — same shape as `POST /api/agent/plan`.
 
 **Response** `200 OK` — the stored run record, including step results and `artefacts`:
 
-- `status: "awaiting_approval"` when all steps before `library-store` pass. `pending_step` names the step that needs approval. No slide is saved.
+- `status: "awaiting_approval"` when all steps before `library-store` pass (G1), when fixes are proposed (G2), when the ordered set is proposed (G3), or when the rights review is ready (G4). `pending_step` names the step that needs approval. No slide is saved, no fix is applied, no deck is compiled, and no review file is written.
 - `status: "needs_review"` when validation returns errors. `library-store` is marked `blocked`.
 - `status: "failed"` when a skill fails (for example, song not found or Marp CLI missing). `error` explains why.
-- `status: "needs_input"` when the request is missing a song.
+- `status: "needs_input"` when the request is missing a song, deck data, or saved slides.
 
-`artefacts` contains `canonical_yaml`, `song_yaml`, `sources`, `marp_markdown`, `html_content`, `slide_count`, `validation`, `transposition`, `arrangement_source`, and `review_items`.
+`artefacts` contains `canonical_yaml`, `song_yaml`, `sources`, `marp_markdown`, `html_content`, `slide_count`, `validation`, `transposition`, `arrangement_source`, `review_items`, `fixes`, `applied_fixes`, `style`, `saved_slide`, `slide_ids`, `setlist`, `setlist_order_source`, `compiled_path`, `rights_review`, and `export_path`. `validation.fix_notes` lists plain-language fix suggestions; `validation.plain_fix_notes` holds the AI wording when AI assist succeeded.
+
+Run records also include `limits` (`max_steps`, `max_seconds`, `max_ai_calls`, `max_ai_cost_usd`, `ai_retries`, and AI price settings) and `metrics` (`elapsed_ms`, `step_count`, `executed_steps`, `ai_steps`, `fallback_steps`, `llm_calls`, `prompt_tokens`, `completion_tokens`, `estimated_cost_usd`, and `llm_latency_ms`). A plan longer than `max_steps` returns `status: "failed"` with a clear error. A run that reaches `max_seconds` stops with `status: "failed"`. An AI call that would exceed `max_ai_calls` or `max_ai_cost_usd` falls back to deterministic code for that step and records the reason.
 
 ---
 
 ### `GET /api/agent/runs/<run_id>`
 
 Return a stored run record from `data/runs/<run_id>.json`. Returns `404` for an unknown or malformed id.
+
+---
+
+### `POST /api/agent/runs/<run_id>/approve`
+
+Approve the pending action of a run and continue it.
+
+- G1: runs `library-store` with approval and saves the slide. The new metadata is in `artefacts.saved_slide`.
+- G2: applies only the proposed fixes that pass the deterministic checks, re-validates, and rebuilds the preview. When the request used `slide_id`, the saved slide is updated and its metadata is in `artefacts.saved_slide`.
+- G3: runs `setlist-compile` with approval and writes one compiled HTML deck. The file path is in `artefacts.compiled_path`.
+- G4: runs `rights-review` with approval and writes a JSON review summary under `data/exports/`. The file path is in `artefacts.export_path`.
+
+Returns the updated run record with `200 OK`. Returns `404` for an unknown run, and `409` when the run has no pending action.
+
+---
+
+### `GET /api/agent/runs/<run_id>/compiled`
+
+Download the compiled setlist HTML deck from an approved G3 run as `Compiled_Slide_Deck.html`. Returns `404` for an unknown run or missing file, and `409` when the run has no compiled deck yet.
+
+---
+
+### `GET /api/agent/runs/<run_id>/export`
+
+Download the source and rights review summary from an approved G4 run as `rights-review.json`. The file lists each song's authors, licence number, copyright, source URLs with confidence, licence and copyright status, and items that need a human check. Returns `404` for an unknown run or missing file, and `409` when the run has no exported review yet.
 
 ---
 

@@ -55,6 +55,14 @@ def parse_free_text_request(text: str) -> dict[str, Any]:
     if deck_for:
         body = deck_for.group(1).strip()
 
+    if re.search(r"\bsuggest\b.*\b(?:arrangement|order)\b|\b(?:arrangement|order)\b.*\bsuggest\b", lower):
+        parsed["suggest_arrangement"] = True
+        body = re.sub(
+            r"(?i)\bsuggest\s+(?:an?\s+)?(?:arrangement|order)(?:\s+for)?\s*",
+            "",
+            body,
+        ).strip()
+
     key_match = re.match(rf"(?i)^(.+?)\s+in\s+({KEY_PATTERN})\s*$", body)
     if not key_match:
         key_match = re.match(

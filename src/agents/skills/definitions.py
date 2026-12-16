@@ -5,7 +5,7 @@ from src.agents.skills.registry import SkillRegistry
 
 
 def build_manifests() -> list[SkillManifest]:
-    """Return the ten Phase-1 skill manifests."""
+    """Return the skill manifests (ten Phase-1 skills plus deck-fix and rights-review)."""
     return [
         SkillManifest(
             name="request-intake",
@@ -120,6 +120,20 @@ def build_manifests() -> list[SkillManifest]:
             side_effects="none",
         ),
         SkillManifest(
+            name="deck-fix",
+            version=1,
+            goal="Propose and apply validated edits that fix deck issues without changing lyrics.",
+            inputs={"song": "SongYAML", "validation": "validation result", "style": "slide style", "approval_granted": "boolean"},
+            outputs={"fixes": "proposed or applied fixes", "song": "updated SongYAML", "validation": "re-checked validation"},
+            tools=["song_validator", "arrangement_engine", "overflow_estimator"],
+            ai_role="Explain fixes in plain words only. It cannot change the song text or the verdict.",
+            ai_allowed=True,
+            checks=["fixes_validated", "lyrics_preserved", "validation_not_worse"],
+            fallback="Deterministic fix rules only; report other issues as review items.",
+            stop_if=["no_fixable_issues"],
+            side_effects="approval-required",
+        ),
+        SkillManifest(
             name="library-store",
             version=1,
             goal="Save a slide and return its metadata.",
@@ -145,6 +159,20 @@ def build_manifests() -> list[SkillManifest]:
             checks=["slide_ids_valid", "compile_succeeded"],
             fallback="Use the caller order and the deterministic compiler.",
             stop_if=["empty_slide_ids", "unknown_slide_id"],
+            side_effects="approval-required",
+        ),
+        SkillManifest(
+            name="rights-review",
+            version=1,
+            goal="List sources, confidence, licence status, and items that need a human check.",
+            inputs={"songs": "song data from an open deck or saved slides", "approval_granted": "boolean"},
+            outputs={"rights_review": "sources, licence status, and review items", "export_path": "path of the exported JSON file"},
+            tools=["slide_storage", "licensing_check"],
+            ai_role="None. This skill is deterministic only.",
+            ai_allowed=False,
+            checks=["items_checked", "sources_recorded", "export_written"],
+            fallback="Deterministic only. Missing facts stay unknown and become review items.",
+            stop_if=["no_songs", "approval_missing"],
             side_effects="approval-required",
         ),
     ]

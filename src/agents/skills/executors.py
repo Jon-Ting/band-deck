@@ -8,6 +8,10 @@ import re
 from typing import Any, Callable
 
 from src.agents.contracts import SkillResult, check
+from src.agents.deck_fixes import apply_fixes, lyrics_snapshot, propose_fixes
+from src.agents.guardrails import SOURCE_INJECTION_NOTE, scan_untrusted_data
+from src.agents.library_agent import entries_from_slide_ids
+from src.agents.rights_review import build_rights_review, export_rights_review
 from src.agents.text_request import parse_free_text_request
 from src.utils.arrangement_engine import propose_arrangement, validate_arrangement
 from src.utils.chord_parser import get_semitone_shift, is_valid_chord
@@ -17,7 +21,7 @@ from src.utils.preview import generate_preview
 from src.utils.search import search_song
 from src.utils.skill_adapter import canonical_from_song
 from src.utils.slide_layout import song_slide_count
-from src.utils.slide_storage import save_slide
+from src.utils.slide_storage import list_slides, save_slide
 from src.utils.song_validator import (
     check_licensing,
     estimate_slide_overflow,
@@ -147,6 +151,15 @@ def _request_intake(state: dict[str, Any]) -> SkillResult:
         else:
             errors.append(("arrangement", "Arrangement must be a list of section names."))
 
+    suggest_value = pick_or_text("suggest_arrangement")
+    suggest_arrangement = False
+    if isinstance(suggest_value, bool):
+        suggest_arrangement = suggest_value
+    elif isinstance(suggest_value, str):
+        suggest_arrangement = suggest_value.strip().lower() in ("1", "true", "yes", "on")
+    elif suggest_value is not None:
+        suggest_arrangement = bool(suggest_value)
+
     request_data: dict[str, Any] = {
         "song": song_value or None,
         "artist": artist,
@@ -154,6 +167,7 @@ def _request_intake(state: dict[str, Any]) -> SkillResult:
         "style": style,
         "outputs": outputs or list(DEFAULT_OUTPUTS),
         "arrangement": arrangement,
+        "suggest_arrangement": suggest_arrangement,
         "text": str(text_value).strip() if text_value else None,
     }
 
@@ -216,19 +230,28 @@ def _song_research(state: dict[str, Any]) -> SkillResult:
             "copyright_sensitive": True,
         }
     ]
+    injection_phrases = scan_untrusted_data(raw_song)
+    review_items = [
+        "Lyrics and chords came from an internet source. Check the copyright and licence before use."
+    ]
+    if injection_phrases:
+        review_items.append(SOURCE_INJECTION_NOTE)
     return SkillResult(
         skill="song-research",
         ok=True,
         data={
             "raw_song": raw_song,
             "source_records": source_records,
-            "review_items": [
-                "Lyrics and chords came from an internet source. Check the copyright and licence before use."
-            ],
+            "review_items": review_items,
         },
         checks=[
             check("candidate_found", True),
             check("source_url_recorded", bool(source_url)),
+            check(
+                "source_text_checked",
+                not injection_phrases,
+                ", ".join(injection_phrases),
+            ),
         ],
     )
 
@@ -721,6 +744,64 @@ def _deck_validate(state: dict[str, Any]) -> SkillResult:
     )
 
 
+def _deck_fix(state: dict[str, Any]) -> SkillResult:
+    request_data = state.get("request") or {}
+    song = state.get("song")
+    if not isinstance(song, SongYAML):
+        return SkillResult(
+            skill="deck-fix",
+            ok=False,
+            error="No song is available to fix.",
+        )
+
+    style = str(state.get("style") or request_data.get("style") or "practice")
+    if state.get("approval_granted") is not True:
+        validation = state.get("validation") if isinstance(state.get("validation"), dict) else {}
+        fixes = propose_fixes(song, style, validation)
+        return SkillResult(
+            skill="deck-fix",
+            ok=True,
+            data={"fixes": fixes, "style": style, "review_items": []},
+            checks=[check("fixes_validated", True, f"{len(fixes)} proposed")],
+        )
+
+    fixes = state.get("fixes") if isinstance(state.get("fixes"), list) else []
+    previous_validation = (
+        state.get("validation") if isinstance(state.get("validation"), dict) else {}
+    )
+    previous_errors = len(previous_validation.get("errors") or [])
+    before_lyrics = lyrics_snapshot(song)
+    updated_song, updated_style, applied = apply_fixes(song, style, fixes)
+    after_lyrics = lyrics_snapshot(updated_song)
+    validation_result = execute_skill(
+        "deck-validate",
+        {
+            "request": {**request_data, "style": updated_style},
+            "song": updated_song,
+            "review_items": state.get("review_items") or [],
+        },
+    )
+    validation = validation_result.data.get("validation") if validation_result.ok else {}
+    new_errors = len((validation or {}).get("errors") or [])
+    return SkillResult(
+        skill="deck-fix",
+        ok=True,
+        data={
+            "song": updated_song,
+            "style": updated_style,
+            "fixes": fixes,
+            "applied_fixes": applied,
+            "validation": validation,
+            "review_items": list((validation or {}).get("review_items") or []),
+        },
+        checks=[
+            check("fixes_validated", True),
+            check("lyrics_preserved", before_lyrics == after_lyrics),
+            check("validation_not_worse", new_errors <= previous_errors),
+        ],
+    )
+
+
 def _library_store(state: dict[str, Any]) -> SkillResult:
     if state.get("approval_granted") is not True:
         return SkillResult(
@@ -744,13 +825,16 @@ def _library_store(state: dict[str, Any]) -> SkillResult:
     formats = [
         fmt for fmt in requested_outputs if fmt in ("yaml", "marp", "html")
     ] or list(DEFAULT_OUTPUTS)
-    song_data: dict[str, Any] = {
-        "title": song.title,
-        "search_name": request_data.get("song") or song.title,
-        "artist": request_data.get("artist")
-        or (song.authors[0] if song.authors else None),
-        "key": song.target_key,
-    }
+    song_data: dict[str, Any] = asdict(song)
+    song_data.update(
+        {
+            "search_name": request_data.get("song") or song.title,
+            "artist": request_data.get("artist")
+            or (song.authors[0] if song.authors else None),
+            "key": song.target_key,
+            "style": str(request_data.get("style") or "practice"),
+        }
+    )
     for optional_field in ("bpm", "time_signature", "license_number"):
         value = getattr(song, optional_field)
         if value is not None:
@@ -775,22 +859,46 @@ def _library_store(state: dict[str, Any]) -> SkillResult:
 
 
 def _setlist_compile(state: dict[str, Any]) -> SkillResult:
-    if state.get("approval_granted") is not True:
+    request_data = state.get("request") or {}
+    slide_ids = state.get("slide_ids") or request_data.get("slide_ids") or []
+    propose = state.get("propose") is True or request_data.get("propose") is True
+    if state.get("approval_granted") is not True and not propose:
         return SkillResult(
             skill="setlist-compile",
             ok=False,
             error="Approval is required before compiling a setlist.",
             checks=[check("approval_recorded", False)],
         )
-
-    request_data = state.get("request") or {}
-    slide_ids = state.get("slide_ids") or request_data.get("slide_ids") or []
     if not isinstance(slide_ids, list) or not slide_ids:
         return SkillResult(
             skill="setlist-compile",
             ok=False,
             error="slide_ids must be a non-empty list.",
             checks=[check("slide_ids_valid", False)],
+        )
+
+    if state.get("approval_granted") is not True:
+        entries, questions = entries_from_slide_ids(
+            [str(slide_id) for slide_id in slide_ids],
+            list_slides(),
+        )
+        if questions:
+            return SkillResult(
+                skill="setlist-compile",
+                ok=False,
+                error=questions[0]["question"],
+                data={"questions": questions},
+                checks=[check("slide_ids_valid", False)],
+            )
+        return SkillResult(
+            skill="setlist-compile",
+            ok=True,
+            data={
+                "slide_ids": [entry["slide_id"] for entry in entries],
+                "setlist": entries,
+                "setlist_order_source": state.get("setlist_order_source") or "given",
+            },
+            checks=[check("slide_ids_valid", True, f"{len(entries)} slides")],
         )
 
     try:
@@ -809,10 +917,71 @@ def _setlist_compile(state: dict[str, Any]) -> SkillResult:
     return SkillResult(
         skill="setlist-compile",
         ok=True,
-        data={"compiled_path": str(compiled_path)},
+        data={
+            "compiled_path": str(compiled_path),
+            "slide_ids": [str(slide_id) for slide_id in slide_ids],
+        },
         checks=[
             check("slide_ids_valid", True),
             check("compile_succeeded", True),
+        ],
+    )
+
+
+def _rights_review(state: dict[str, Any]) -> SkillResult:
+    review = state.get("rights_review")
+    if not isinstance(review, dict):
+        songs = state.get("songs")
+        if not isinstance(songs, list):
+            songs = [state["song"]] if isinstance(state.get("song"), SongYAML) else []
+        songs = [song for song in songs if isinstance(song, SongYAML)]
+        if not songs:
+            return SkillResult(
+                skill="rights-review",
+                ok=False,
+                error="No song data is available for a rights review.",
+                checks=[check("items_checked", False)],
+            )
+        review = build_rights_review(songs)
+
+    if state.get("approval_granted") is not True:
+        return SkillResult(
+            skill="rights-review",
+            ok=True,
+            data={
+                "rights_review": review,
+                "review_items": list(review.get("review_items") or []),
+            },
+            checks=[
+                check(
+                    "items_checked",
+                    True,
+                    f"{review.get('song_count', 0)} songs",
+                ),
+                check("sources_recorded", True),
+            ],
+        )
+
+    try:
+        export_path = export_rights_review(review)
+    except Exception as exc:  # noqa: BLE001 - export failures become typed errors
+        return SkillResult(
+            skill="rights-review",
+            ok=False,
+            error=f"Could not export the rights review: {exc}",
+            checks=[
+                check("items_checked", True),
+                check("export_written", False),
+            ],
+        )
+
+    return SkillResult(
+        skill="rights-review",
+        ok=True,
+        data={"rights_review": review, "export_path": str(export_path)},
+        checks=[
+            check("items_checked", True),
+            check("export_written", True),
         ],
     )
 
@@ -826,6 +995,8 @@ EXECUTORS: dict[str, Callable[[dict[str, Any]], SkillResult]] = {
     "arrangement-plan": _arrangement_plan,
     "deck-build": _deck_build,
     "deck-validate": _deck_validate,
+    "deck-fix": _deck_fix,
     "library-store": _library_store,
     "setlist-compile": _setlist_compile,
+    "rights-review": _rights_review,
 }

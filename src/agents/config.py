@@ -7,8 +7,22 @@ AI_BASE_URL_ENV_VAR = "BAND_DECK_AI_BASE_URL"
 AI_API_KEY_ENV_VAR = "BAND_DECK_AI_API_KEY"
 AI_MODEL_ENV_VAR = "BAND_DECK_AI_MODEL"
 AI_TIMEOUT_ENV_VAR = "BAND_DECK_AI_TIMEOUT"
+AGENT_MAX_STEPS_ENV_VAR = "BAND_DECK_AGENT_MAX_STEPS"
+AGENT_MAX_SECONDS_ENV_VAR = "BAND_DECK_AGENT_MAX_SECONDS"
+AI_MAX_CALLS_ENV_VAR = "BAND_DECK_AI_MAX_CALLS"
+AI_MAX_COST_USD_ENV_VAR = "BAND_DECK_AI_MAX_COST_USD"
+AI_RETRIES_ENV_VAR = "BAND_DECK_AI_RETRIES"
+AI_PRICE_INPUT_ENV_VAR = "BAND_DECK_AI_PRICE_INPUT_PER_1K"
+AI_PRICE_OUTPUT_ENV_VAR = "BAND_DECK_AI_PRICE_OUTPUT_PER_1K"
 DEFAULT_AI_MODE = "off"
 DEFAULT_AI_TIMEOUT_SECONDS = 20.0
+DEFAULT_AGENT_MAX_STEPS = 12
+DEFAULT_AGENT_MAX_SECONDS = 60.0
+DEFAULT_AI_MAX_CALLS = 8
+DEFAULT_AI_MAX_COST_USD = 0.50
+DEFAULT_AI_RETRIES = 1
+DEFAULT_PRICE_INPUT_PER_1K = 0.0005
+DEFAULT_PRICE_OUTPUT_PER_1K = 0.0015
 VALID_AI_MODES = ("off", "assist", "agent")
 
 
@@ -47,6 +61,60 @@ def get_ai_config() -> dict[str, str | float] | None:
         "api_key": api_key,
         "model": model,
         "timeout": timeout,
+    }
+
+
+def _parse_int_env(name: str, default: int, minimum: int) -> int:
+    raw = os.environ.get(name)
+    if raw in (None, ""):
+        return default
+    try:
+        value = int(float(str(raw).strip()))
+    except (TypeError, ValueError):
+        return default
+    return value if value >= minimum else default
+
+
+def _parse_float_env(name: str, default: float, minimum: float) -> float:
+    raw = os.environ.get(name)
+    if raw in (None, ""):
+        return default
+    try:
+        value = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return default
+    if value < minimum:
+        return default
+    return value
+
+
+def get_agent_limits() -> dict[str, float | int]:
+    """Return the run step, time, AI call, and AI cost limits.
+
+    Invalid or out-of-range environment values use the safe defaults.
+    """
+    return {
+        "max_steps": _parse_int_env(
+            AGENT_MAX_STEPS_ENV_VAR, DEFAULT_AGENT_MAX_STEPS, minimum=1
+        ),
+        "max_seconds": _parse_float_env(
+            AGENT_MAX_SECONDS_ENV_VAR, DEFAULT_AGENT_MAX_SECONDS, minimum=0.001
+        ),
+        "max_ai_calls": _parse_int_env(
+            AI_MAX_CALLS_ENV_VAR, DEFAULT_AI_MAX_CALLS, minimum=0
+        ),
+        "max_ai_cost_usd": _parse_float_env(
+            AI_MAX_COST_USD_ENV_VAR, DEFAULT_AI_MAX_COST_USD, minimum=0.0
+        ),
+        "ai_retries": _parse_int_env(
+            AI_RETRIES_ENV_VAR, DEFAULT_AI_RETRIES, minimum=0
+        ),
+        "price_input_per_1k": _parse_float_env(
+            AI_PRICE_INPUT_ENV_VAR, DEFAULT_PRICE_INPUT_PER_1K, minimum=0.0
+        ),
+        "price_output_per_1k": _parse_float_env(
+            AI_PRICE_OUTPUT_ENV_VAR, DEFAULT_PRICE_OUTPUT_PER_1K, minimum=0.0
+        ),
     }
 
 

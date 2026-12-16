@@ -1,6 +1,6 @@
 # Agentic Band-Deck Plan
 
-> **Status:** Phase 2 implemented (skill layer, deterministic G1 flow, optional AI assist for request parsing and research, goal input and run panel). Phases 3–5 are planned.
+> **Status:** Phases 1–5 implemented (skill layer, deterministic G1 flow, optional AI assist, G2 fix flow with approval, G3 setlist build with order suggestion, G4 source and rights review export, and Phase 5 offline evaluation, prompt-injection guards, retries, and limits).
 > **Goal:** Add an optional agent layer on top of the current pipeline. Agents use small skills to reach user goals. The current deterministic flow stays as the fallback when AI is off, missing, or fails.
 
 ---
@@ -264,7 +264,7 @@ Existing endpoints and saved-slide files stay unchanged in the first phases.
 
 **Done when:** a free-text G1 request produces a validated preview. With AI off or a failing model, the same request uses the deterministic flow and is marked as fallback.
 
-### Phase 3 — Improvement and review agents
+### Phase 3 — Improvement and review agents (done)
 
 - Add Metadata Sourcing and Arrangement suggestions with validation.
 - Add plain-language fix notes from `deck-validate`.
@@ -272,17 +272,21 @@ Existing endpoints and saved-slide files stay unchanged in the first phases.
 
 **Done when:** every AI-proposed change is validated by a deterministic tool before the user can apply it.
 
-### Phase 4 — Library and setlist goal (G3/G4)
+### Phase 4 — Library and setlist goal (G3/G4) (done)
 
 - Add Library Agent, order suggestions, and setlist compilation on approval.
 - Add source/rights review summary export.
 
-### Phase 5 — Evaluation and hardening
+**Done when:** saved slides resolve without guessing, an AI order suggestion must be a full permutation (else fallback), and no deck is compiled and no review file is written before approval.
 
-- Build a fixed offline set of song requests and fixtures.
-- Measure match rate, validation pass rate, edit count, fallback rate, latency, and cost.
-- Test prompt-injection cases from scraped pages.
-- Add step/time/cost limits and retry rules.
+### Phase 5 — Evaluation and hardening (done)
+
+- Build a fixed offline set of song requests and fixtures (`src/agents/eval_fixtures.json`).
+- Measure match rate, validation pass rate, edit count, fallback rate, latency, and cost (`src/agents/evaluation.py`).
+- Test prompt-injection cases from scraped pages (`src/agents/guardrails.py`, `tests/test_agent_hardening.py`).
+- Add step/time/cost limits and retry rules (`src/agents/config.py`, `llm.py`, `runtime.py`).
+
+**Done when:** the offline fixtures report all six measures without network or Marp calls, prompt-injection tests pass, and step, time, AI call, and AI cost limits stop the run or fall back per step with clear labels.
 
 ---
 

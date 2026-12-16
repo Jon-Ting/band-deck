@@ -7,8 +7,10 @@ import tempfile
 from pathlib import Path
 
 from src.agents.config import get_ai_status
+from src.agents.runtime import approve_run as approve_agent_run
 from src.agents.runtime import get_run as get_agent_run
 from src.agents.runtime import plan_run as plan_agent_run
+from src.agents.runtime import get_run_file as get_agent_run_file
 from src.agents.runtime import run_goal as run_agent_goal
 from src.utils.chordpro_parser import ChordPosition, ChordProLine, parse_chordpro
 from src.utils.compiler import CompilationError, compile_slides_html
@@ -710,7 +712,7 @@ def api_agent_plan():
 
 @api_bp.route('/agent/runs', methods=['POST'])
 def api_agent_run():
-    """Plan and run one G1 goal with deterministic skills (AI off)."""
+    """Plan and run one G1-G4 goal with deterministic skills (AI off)."""
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         return jsonify({'error': 'A JSON object body is required'}), 400
@@ -728,3 +730,54 @@ def api_agent_run_status(run_id):
     if record is None:
         return jsonify({'error': 'Run not found'}), 404
     return jsonify(record)
+
+
+@api_bp.route('/agent/runs/<run_id>/approve', methods=['POST'])
+def api_agent_run_approve(run_id):
+    """Approve the pending action of a run and continue it."""
+    try:
+        record, error = approve_agent_run(run_id)
+    except Exception as e:
+        logger.error(f"Error approving agent run: {str(e)}", exc_info=True)
+        return jsonify({'error': 'Failed to approve agent run'}), 500
+    if error == 'not_found':
+        return jsonify({'error': 'Run not found'}), 404
+    if error == 'no_pending_action':
+        return jsonify({'error': 'Run has no pending action to approve'}), 409
+    return jsonify(record)
+
+
+@api_bp.route('/agent/runs/<run_id>/compiled', methods=['GET'])
+def api_agent_run_compiled(run_id):
+    """Download the compiled setlist deck from an approved G3 run."""
+    path, error = get_agent_run_file(run_id, 'compiled')
+    if error == 'not_found':
+        return jsonify({'error': 'Run not found'}), 404
+    if error == 'not_ready':
+        return jsonify({'error': 'This run has no compiled deck yet'}), 409
+    if error:
+        return jsonify({'error': 'Compiled deck file not found'}), 404
+    return send_file(
+        path,
+        as_attachment=True,
+        download_name='Compiled_Slide_Deck.html',
+        mimetype='text/html',
+    )
+
+
+@api_bp.route('/agent/runs/<run_id>/export', methods=['GET'])
+def api_agent_run_export(run_id):
+    """Download the exported rights review summary from an approved G4 run."""
+    path, error = get_agent_run_file(run_id, 'export')
+    if error == 'not_found':
+        return jsonify({'error': 'Run not found'}), 404
+    if error == 'not_ready':
+        return jsonify({'error': 'This run has no exported review yet'}), 409
+    if error:
+        return jsonify({'error': 'Exported review file not found'}), 404
+    return send_file(
+        path,
+        as_attachment=True,
+        download_name='rights-review.json',
+        mimetype='application/json',
+    )

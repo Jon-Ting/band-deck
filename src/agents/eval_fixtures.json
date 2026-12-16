@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "description": "Fixed offline G1 song requests and song fixtures for agent evaluation. No network access or Marp CLI is used.",
+  "fixtures": [
+    {
+      "id": "g1-amazing-grace-practice",
+      "goal": "G1",
+      "request": {"text": "Make a practice deck for Amazing Grace in G"},
+      "song": {
+        "title": "Amazing Grace",
+        "search_name": "Amazing Grace",
+        "artist": "Traditional",
+        "content": "Verse 1\nG       D\nAmazing grace how sweet the sound\n\nChorus\nC       G\nPraise God forever\n",
+        "source_url": "https://example.test/amazing-grace",
+        "original_key": "G"
+      },
+      "expect": {"found": true, "title": "Amazing Grace", "key": "G", "valid": true}
+    },
+    {
+      "id": "g1-amazing-grace-transposed",
+      "goal": "G1",
+      "request": {"text": "Make a performance deck for Amazing Grace in A"},
+      "song": {
+        "title": "Amazing Grace",
+        "search_name": "Amazing Grace",
+        "artist": "Traditional",
+        "content": "Verse 1\nG       D\nAmazing grace how sweet the sound\n\nChorus\nC       G\nPraise God forever\n",
+        "source_url": "https://example.test/amazing-grace",
+        "original_key": "G"
+      },
+      "expect": {"found": true, "title": "Amazing Grace", "key": "A", "valid": true}
+    },
+    {
+      "id": "g1-holy-holy-holy-simple",
+      "goal": "G1",
+      "request": {"text": "Make a simple deck for Holy Holy Holy by Reginald Heber in D"},
+      "song": {
+        "title": "Holy Holy Holy",
+        "search_name": "Holy Holy Holy",
+        "artist": "Reginald Heber",
+        "content": "Verse 1\nD       A\nHoly holy holy\n\nChorus\nG       D\nLord God Almighty\n",
+        "source_url": "https://example.test/holy-holy-holy",
+        "original_key": "D"
+      },
+      "expect": {"found": true, "title": "Holy Holy Holy", "key": "D", "valid": true}
+    },
+    {
+      "id": "g1-long-verse-overflow",
+      "goal": "G1",
+      "request": {"text": "Make a practice deck for Long Verse Song"},
+      "song": {
+        "title": "Long Verse Song",
+        "search_name": "Long Verse Song",
+        "artist": "Traditional",
+        "content": "Verse 1\nG\nLine 0\nG\nLine 1\nG\nLine 2\nG\nLine 3\nG\nLine 4\nG\nLine 5\nG\nLine 6\nG\nLine 7\nG\nLine 8\nG\nLine 9\nG\nLine 10\nG\nLine 11\nG\nLine 12\nG\nLine 13\nG\nLine 14\nG\nLine 15\nG\nLine 16\nG\nLine 17\n",
+        "source_url": "https://example.test/long-verse-song",
+        "original_key": "G"
+      },
+      "expect": {"found": true, "title": "Long Verse Song", "key": "G", "valid": true}
+    },
+    {
+      "id": "g1-missing-song",
+      "goal": "G1",
+      "request": {"text": "Make a deck for Missing Song"},
+      "song": null,
+      "expect": {"found": false}
+    }
+  ]
+}

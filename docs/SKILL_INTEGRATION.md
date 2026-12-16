@@ -1,6 +1,6 @@
 # 🧩 Band-Deck Skill Integration Plan
 
-> **Status:** Draft plan (Phase 1 not yet started)
+> **Status:** Phase 1 adapter implemented (`src/utils/skill_adapter.py`, used by the agent layer). Phase 2 and Phase 3 items are still open.
 > **Audience:** Contributors and reviewers working across the Flask app (`src/`) and the portable skill package (`band-deck-slide-generator/`)
 > **Goal:** Make the `band-deck-slide-generator` skill the preferred deck-rendering engine inside the `band-deck` Flask app, without sacrificing the skill's portability for LLM-agent use.
 

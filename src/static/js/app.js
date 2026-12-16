@@ -39,6 +39,11 @@ document.addEventListener('DOMContentLoaded', function() {
     const agentRunSourcesList = document.getElementById('agent-run-sources-list');
     const agentRunReview = document.getElementById('agent-run-review');
     const agentRunReviewList = document.getElementById('agent-run-review-list');
+    const agentRunFixes = document.getElementById('agent-run-fixes');
+    const agentRunFixesList = document.getElementById('agent-run-fixes-list');
+    const agentRunOutput = document.getElementById('agent-run-output');
+    const agentRunOutputList = document.getElementById('agent-run-output-list');
+    const agentApproveButton = document.getElementById('agent-approve-button');
     const agentPanel = document.getElementById('agent-panel');
     const aiStatusLink = document.getElementById('ai-status');
     const aiStatusLabel = document.getElementById('ai-status-label');
@@ -64,6 +69,11 @@ document.addEventListener('DOMContentLoaded', function() {
             group: document.getElementById('checks-licensing-group'),
             count: document.getElementById('checks-licensing-count'),
             list: document.getElementById('checks-licensing-list'),
+        },
+        fix_notes: {
+            group: document.getElementById('checks-fix-notes-group'),
+            count: document.getElementById('checks-fix-notes-count'),
+            list: document.getElementById('checks-fix-notes-list'),
         },
     };
 
@@ -114,11 +124,15 @@ document.addEventListener('DOMContentLoaded', function() {
         const warnings = Array.isArray(result.warnings) ? result.warnings : [];
         const overflow = Array.isArray(result.overflow) ? result.overflow : [];
         const licensing = Array.isArray(result.licensing_warnings) ? result.licensing_warnings : [];
+        const fixNotes = Array.isArray(result.plain_fix_notes) && result.plain_fix_notes.length
+            ? result.plain_fix_notes
+            : (Array.isArray(result.fix_notes) ? result.fix_notes : []);
 
         setCheckGroup('errors', errors);
         setCheckGroup('warnings', warnings);
         setCheckGroup('overflow', overflow.map(overflowText));
         setCheckGroup('licensing', licensing);
+        setCheckGroup('fix_notes', fixNotes);
 
         validationBlocked = errors.length > 0;
         updateActionControls();
@@ -1148,6 +1162,16 @@ document.addEventListener('DOMContentLoaded', function() {
         list.appendChild(li);
     }
 
+    function appendDownloadItem(list, href, text) {
+        const li = document.createElement('li');
+        const link = document.createElement('a');
+        link.href = href;
+        link.textContent = text;
+        link.setAttribute('download', '');
+        li.appendChild(link);
+        list.appendChild(li);
+    }
+
     function renderAgentRun(payload) {
         if (!agentRunPanel || !payload) { return; }
         agentRunPanel.hidden = false;
@@ -1240,8 +1264,63 @@ document.addEventListener('DOMContentLoaded', function() {
             agentRunReview.hidden = reviewItems.length === 0;
         }
 
+        if (agentRunFixes && agentRunFixesList) {
+            agentRunFixesList.replaceChildren();
+            const fixes = Array.isArray(artefacts.fixes) ? artefacts.fixes : [];
+            fixes.forEach(fix => {
+                if (fix && fix.description) {
+                    appendTextItem(agentRunFixesList, String(fix.description));
+                }
+            });
+            agentRunFixes.hidden = fixes.length === 0;
+        }
+
+        if (agentRunOutput && agentRunOutputList) {
+            agentRunOutputList.replaceChildren();
+            const setlist = Array.isArray(artefacts.setlist) ? artefacts.setlist : [];
+            setlist.forEach(entry => {
+                if (!entry) { return; }
+                const parts = [];
+                if (entry.title) { parts.push(String(entry.title)); }
+                if (entry.artist) { parts.push(String(entry.artist)); }
+                if (entry.key) { parts.push(String(entry.key)); }
+                appendTextItem(agentRunOutputList, parts.join(' - '));
+            });
+            const runId = payload.run_id || lastAgentRunId;
+            if (artefacts.compiled_path && runId) {
+                appendDownloadItem(
+                    agentRunOutputList,
+                    `/api/agent/runs/${encodeURIComponent(runId)}/compiled`,
+                    'Download compiled deck'
+                );
+            }
+            if (artefacts.export_path && runId) {
+                appendDownloadItem(
+                    agentRunOutputList,
+                    `/api/agent/runs/${encodeURIComponent(runId)}/export`,
+                    'Download rights review file'
+                );
+            }
+            agentRunOutput.hidden = setlist.length === 0 && !artefacts.compiled_path && !artefacts.export_path;
+        }
+
+        lastAgentRunId = payload.run_id || null;
+        if (agentApproveButton) {
+            const pendingStep = (payload.steps || []).find(step => step.step_id === payload.pending_step);
+            const canApprove = payload.status === 'awaiting_approval' && Boolean(lastAgentRunId);
+            const approveLabels = {
+                'library-store': 'Approve and save',
+                'deck-fix': 'Approve and apply fixes',
+                'setlist-compile': 'Approve and compile',
+                'rights-review': 'Approve and export',
+            };
+            agentApproveButton.hidden = !canApprove;
+            agentApproveButton.disabled = false;
+            agentApproveButton.textContent = (pendingStep && approveLabels[pendingStep.skill]) || 'Approve and continue';
+        }
+
         if (artefacts.song_yaml && artefacts.html_content &&
-            (payload.status === 'awaiting_approval' || payload.status === 'needs_review')) {
+            (payload.status === 'awaiting_approval' || payload.status === 'needs_review' || payload.status === 'completed')) {
             initializeComponents();
             currentSongData = artefacts.song_yaml;
             if (slidePreview) {
@@ -1255,10 +1334,41 @@ document.addEventListener('DOMContentLoaded', function() {
             previewContainer.hidden = false;
             if (arrangementEditorContainer) { arrangementEditorContainer.hidden = false; }
             validationBlocked = false;
-            setActionsEnabled(payload.status === 'awaiting_approval');
+            setActionsEnabled(payload.status === 'awaiting_approval' || payload.status === 'completed');
             if (artefacts.validation) { renderValidationResult(artefacts.validation); }
             previewContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
+    }
+
+    let lastAgentRunId = null;
+
+    if (agentApproveButton) {
+        agentApproveButton.addEventListener('click', async function() {
+            if (!lastAgentRunId) { return; }
+            agentApproveButton.disabled = true;
+            try {
+                const response = await fetch(`/api/agent/runs/${encodeURIComponent(lastAgentRunId)}/approve`, {
+                    method: 'POST',
+                });
+                const payload = await response.json();
+                if (!response.ok || payload.error) {
+                    throw new Error(payload.error || `HTTP ${response.status}`);
+                }
+                renderAgentRun(payload);
+                if (payload.artefacts && payload.artefacts.saved_slide) {
+                    showSuccess('The deck was saved to your library.');
+                    loadSavedSlides();
+                } else if (payload.artefacts && payload.artefacts.compiled_path) {
+                    showSuccess('The setlist deck is ready to download.');
+                } else if (payload.artefacts && payload.artefacts.export_path) {
+                    showSuccess('The rights review file is ready to download.');
+                }
+            } catch (error) {
+                console.error('Agent approval failed:', error);
+                showError(`Failed to approve the action: ${error.message}`);
+                agentApproveButton.disabled = false;
+            }
+        });
     }
 
     if (agentForm) {
@@ -1277,16 +1387,39 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (agentRunSteps) { agentRunSteps.replaceChildren(); }
                 if (agentRunSources) { agentRunSources.hidden = true; }
                 if (agentRunReview) { agentRunReview.hidden = true; }
+                if (agentRunOutput) { agentRunOutput.hidden = true; }
             }
             if (agentRunButton) {
                 agentRunButton.disabled = true;
                 agentRunButton.textContent = 'Running...';
             }
             try {
+                const isFixGoal = /^\s*(fix|improve)\b/i.test(goalText);
+                const isRightsGoal = /^\s*(check\s+(?:the\s+)?(?:sources?|rights?)|rights?\b|sources?\s+and\s+rights?|review\s+(?:the\s+)?(?:sources?|rights?))/i.test(goalText);
+                const isSetlistGoal = /^\s*(?:build|make|create|compile|suggest|propose|plan)\b.*\b(?:set|setlist|order)\b/i.test(goalText)
+                    || /^\s*(?:setlist|set)\b/i.test(goalText);
+                if (isFixGoal && !currentSongData) {
+                    throw new Error('Open a deck first, then ask to fix it.');
+                }
+                let runBody;
+                if (isFixGoal) {
+                    runBody = { goal: 'G2', request: { song: currentSongData, style: currentStyle, text: goalText } };
+                } else if (isRightsGoal) {
+                    const requestData = { text: goalText };
+                    if (currentSongData && !/\bfor\b/i.test(goalText)) {
+                        requestData.song = currentSongData;
+                        requestData.style = currentStyle;
+                    }
+                    runBody = { goal: 'G4', request: requestData };
+                } else if (isSetlistGoal) {
+                    runBody = { goal: 'G3', request: { text: goalText } };
+                } else {
+                    runBody = { goal: 'G1', request: { text: goalText } };
+                }
                 const response = await fetch('/api/agent/runs', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ goal: 'G1', request: { text: goalText } }),
+                    body: JSON.stringify(runBody),
                 });
                 if (!response.ok) {
                     throw new Error(`HTTP ${response.status}`);

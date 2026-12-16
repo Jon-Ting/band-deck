@@ -12,6 +12,7 @@ from src.agents.contracts import (
     SkillResult,
     check,
 )
+from src.agents.guardrails import SOURCE_INJECTION_NOTE, sanitize_for_ai
 from src.agents.skills import execute_skill
 
 
@@ -46,6 +47,14 @@ class ResearchAgent:
             "original_key": raw_song.get("original_key"),
             "source_url": raw_song.get("source_url"),
         }
+        candidate_summary, phrases = sanitize_for_ai(candidate_summary)
+        if phrases:
+            data = dict(result.data)
+            data["review_items"] = [
+                *list(data.get("review_items") or []),
+                SOURCE_INJECTION_NOTE,
+            ]
+            result.data = data
         user_payload = json.dumps(
             {"request": request_summary, "candidate": candidate_summary},
             ensure_ascii=False,

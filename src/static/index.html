@@ -143,6 +143,11 @@
                                 <summary>Licensing <span class="checks__badge" id="checks-licensing-count">0</span></summary>
                                 <ul id="checks-licensing-list"></ul>
                             </details>
+                            <details class="checks__group" id="checks-fix-notes-group">
+                                <summary>Fix notes <span class="checks__badge" id="checks-fix-notes-count">0</span></summary>
+                                <p class="checks__help">Plain-language ideas to fix the issues above.</p>
+                                <ul id="checks-fix-notes-list"></ul>
+                            </details>
                         </section>
                     </div>
                 </div>
@@ -203,8 +208,8 @@
                         <p id="agent-ai-note-text">Checking whether AI is available...</p>
                     </div>
                     <form id="agent-form" class="agent-form">
-                        <label for="agent-goal-input">What do you want to make?</label>
-                        <p class="agent-form__help" id="agent-goal-help">Include the song name. You can also add the author and the target key. Pick a deck type: <strong>practice</strong> (chords above lyrics), <strong>performance</strong> (lyrics only), or <strong>simple</strong>. You can also list output formats: yaml, marp, or html. Example: "Make a practice deck for Amazing Grace by Traditional in G with html".</p>
+                        <label for="agent-goal-input">What do you want to do?</label>
+                        <p class="agent-form__help" id="agent-goal-help">You can make a deck, fix or improve the open deck, build a set from saved slides, or check sources and rights. For a new deck, include the song name, author, and target key. Pick a deck type: <strong>practice</strong> (chords above lyrics), <strong>performance</strong> (lyrics only), or <strong>simple</strong>. You can also list output formats: yaml, marp, or html. Examples: "Make a practice deck for Amazing Grace by Traditional in G with html", "Build a set with Amazing Grace and Holy Holy Holy", "Check sources and rights".</p>
                         <div class="agent-form__row">
                             <input type="text" id="agent-goal-input" name="agent-goal" placeholder="e.g. Make a performance deck for Amazing Grace by Traditional in G" aria-describedby="agent-goal-help" required>
                             <button type="submit" id="agent-run-button">Run goal</button>
@@ -225,6 +230,15 @@
                             <h4>Review items</h4>
                             <ul id="agent-run-review-list"></ul>
                         </div>
+                        <div id="agent-run-fixes" class="agent-run__group" hidden>
+                            <h4>Proposed fixes</h4>
+                            <ul id="agent-run-fixes-list"></ul>
+                        </div>
+                        <div id="agent-run-output" class="agent-run__group" hidden>
+                            <h4>Result</h4>
+                            <ul id="agent-run-output-list"></ul>
+                        </div>
+                        <button type="button" id="agent-approve-button" hidden>Approve and continue</button>
                     </section>
                 </div>
             </details>

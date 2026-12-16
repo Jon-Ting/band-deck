@@ -44,6 +44,15 @@ tests/
 
 > The `format_worship_together_url()` helper is retained today because it ships as the default scraper's per-source URL slug builder. New scrapers register their own per-source slug helper alongside it in `src/utils/search.py`. Once a second scraper is wired in, helper names will move behind per-source adapters.
 
+### Agent hardening and offline evaluation
+
+- `tests/test_agent_hardening.py` — prompt-injection guards, prompt labels, provider retry, AI metering, and step/time/call/cost limits.
+- `tests/test_agent_eval.py` — fixed offline fixtures (`src/agents/eval_fixtures.json`) and the metrics harness (`src/agents/evaluation.py`). No network or Marp calls are made.
+
+```bash
+uv run pytest tests/test_agent_hardening.py tests/test_agent_eval.py
+```
+
 ---
 
 ## Testing Philosophy
