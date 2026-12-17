@@ -139,6 +139,19 @@ class TestCompileSlidesHtml:
         assert "First part" in html_content
         assert "Second part" in html_content
 
+    def test_compiled_deck_keeps_scripture_spans(self, monkeypatch):
+        _install_fake_marp(monkeypatch)
+        song = _verse_one_song("slide-scripture", "Scripture Song")
+        song["sections"]["Verse 1"]["lines"][0]["scriptures"] = [
+            {"start": 8, "end": 13}
+        ]
+        _save_yaml("slide-scripture", song)
+
+        output = compile_slides_html(["slide-scripture"])
+
+        html_content = Path(output).read_text(encoding="utf-8")
+        assert '<span class="scripture">grace</span>' in html_content
+
     def test_missing_keys_load_as_unknown(self):
         song = _verse_one_song("slide-no-key", "No Key Song")
         song["original_key"] = "  "

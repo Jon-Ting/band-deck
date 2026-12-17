@@ -19,7 +19,3 @@ def brand_lockup_html() -> str:
     """Return the horizontal Band-Deck lockup used on title and index slides."""
     return '<div class="brand-lockup" role="img" aria-label="Band-Deck"></div>'
 
-
-def brand_stamp_html() -> str:
-    """Return the small corner stamp used on section slides."""
-    return '<div class="brand-stamp" aria-hidden="true"></div>'

@@ -373,26 +373,26 @@ class TestIsValidChord:
 class TestEstimateSlideOverflow:
     """Tests for estimate_slide_overflow."""
 
-    def test_short_section_in_practice_style_no_warning(self):
+    def test_short_section_in_musician_style_no_warning(self):
         lines = [_line(f"Line {i}", ("G", 0)) for i in range(8)]
         song = _song(
             sections={"Verse 1": _section("Verse 1", "verse", lines=lines)},
             arrangement=["Verse 1"],
         )
 
-        warnings = estimate_slide_overflow(song, "practice")
+        warnings = estimate_slide_overflow(song, "musician")
 
-        # 8 < 12 (practice cap) → no warnings
+        # 8 < 12 (musician cap) → no warnings
         assert warnings == []
 
-    def test_section_overflow_in_practice_style_warns_7_3(self):
+    def test_section_overflow_in_musician_style_warns_7_3(self):
         lines = [_line(f"Line {i}", ("G", 0)) for i in range(18)]
         song = _song(
             sections={"Verse 1": _section("Verse 1", "verse", lines=lines)},
             arrangement=["Verse 1"],
         )
 
-        warnings = estimate_slide_overflow(song, "practice")
+        warnings = estimate_slide_overflow(song, "musician")
 
         assert len(warnings) == 1
         warning = warnings[0]
@@ -402,33 +402,52 @@ class TestEstimateSlideOverflow:
         assert isinstance(warning.suggestion, str)
         assert warning.suggestion  # non-empty
 
-    def test_section_overflow_in_performance_style_warns_7_3(self):
+    def test_section_overflow_in_audience_style_warns_at_cap(self):
         lines = [_line(f"Line {i}", ("G", 0)) for i in range(20)]
         song = _song(
             sections={"Verse 1": _section("Verse 1", "verse", lines=lines)},
             arrangement=["Verse 1"],
         )
 
-        warnings = estimate_slide_overflow(song, "performance")
+        warnings = estimate_slide_overflow(song, "audience")
 
         assert len(warnings) == 1
-        assert warnings[0].max_lines == 16
+        assert warnings[0].max_lines == 18
 
-    def test_simple_style_has_higher_capacity(self):
-        # 14 lines: practice (12) and performance (16) thresholds bracket it.
+    def test_audience_style_has_higher_capacity(self):
+        # 14 lines: musician (12) warns, audience (18) does not.
         lines = [_line(f"Line {i}", ("G", 0)) for i in range(14)]
         song = _song(
             sections={"Verse 1": _section("Verse 1", "verse", lines=lines)},
             arrangement=["Verse 1"],
         )
 
-        # In practice there's still a warning; in simple there isn't.
-        assert len(estimate_slide_overflow(song, "practice")) == 1
-        assert estimate_slide_overflow(song, "simple") == []
+        assert len(estimate_slide_overflow(song, "musician")) == 1
+        assert estimate_slide_overflow(song, "audience") == []
 
-    def test_practice_style_cap(self):
-        # The "default" handler expects ``"practice"`` to be the implicit
-        # baseline; pin the practice cap explicitly here so a future refactor
+    def test_audience_style_ignores_notes_and_chord_only_lines(self):
+        lines = [_line("Line 0", ("G", 0)), _line("", ("G", 0))]
+        lines.extend(_line(f"Line {i}", ("G", 0)) for i in range(1, 17))
+        song = _song(
+            sections={
+                "Verse 1": _section(
+                    "Verse 1",
+                    "verse",
+                    lines=lines,
+                    notes=["Note A", "Note B"],
+                ),
+            },
+            arrangement=["Verse 1"],
+        )
+
+        # 17 lyric lines stay under the audience cap of 18; notes and the
+        # chord-only line are not counted on audience slides.
+        assert estimate_slide_overflow(song, "audience") == []
+        assert len(estimate_slide_overflow(song, "musician")) == 1
+
+    def test_musician_style_cap(self):
+        # The "default" handler expects ``"musician"`` to be the implicit
+        # baseline; pin the musician cap explicitly here so a future refactor
         # that flips the default does not silently regress this branch.
         lines = [_line(f"Line {i}", ("G", 0)) for i in range(18)]
         song = _song(
@@ -436,7 +455,7 @@ class TestEstimateSlideOverflow:
             arrangement=["Verse 1"],
         )
 
-        warnings = estimate_slide_overflow(song, "practice")
+        warnings = estimate_slide_overflow(song, "musician")
 
         assert len(warnings) == 1
         assert warnings[0].max_lines == 12
@@ -451,13 +470,13 @@ class TestEstimateSlideOverflow:
             arrangement=["Verse 1", "Phantom"],
         )
 
-        # Verse 1 still overflows the practice cap, even if Phantom is skipped.
-        warnings = estimate_slide_overflow(song, "performance")
+        # Verse 1 still overflows the audience cap, even if Phantom is skipped.
+        warnings = estimate_slide_overflow(song, "audience")
         assert len(warnings) == 1
         assert warnings[0].section_name == "Verse 1"
 
     def test_overflow_counts_notes_in_total(self):
-        # 10 lyric lines + 4 notes above practice cap (12) → overflow by 2.
+        # 10 lyric lines + 4 notes above musician cap (12) → overflow by 2.
         lines = [_line(f"Line {i}", ("G", 0)) for i in range(10)]
         song = _song(
             sections={
@@ -471,7 +490,7 @@ class TestEstimateSlideOverflow:
             arrangement=["Verse 1"],
         )
 
-        warnings = estimate_slide_overflow(song, "practice")
+        warnings = estimate_slide_overflow(song, "musician")
 
         assert len(warnings) == 1
         assert warnings[0].estimated_lines == 14
@@ -486,7 +505,7 @@ class TestEstimateSlideOverflow:
         ],
     )
     def test_overflow_suggestion_quality(self, excess, expected_fragment):
-        # Build a section with (practice cap + excess) lines.
+        # Build a section with (musician cap + excess) lines.
         cap = 12
         target = cap + excess
         lines = [_line(f"Line {i}", ("G", 0)) for i in range(target)]
@@ -495,7 +514,7 @@ class TestEstimateSlideOverflow:
             arrangement=["Verse 1"],
         )
 
-        warnings = estimate_slide_overflow(song, "practice")
+        warnings = estimate_slide_overflow(song, "musician")
 
         assert len(warnings) == 1
         assert expected_fragment.lower() in warnings[0].suggestion.lower()
@@ -508,7 +527,7 @@ class TestEstimateSlideOverflow:
             arrangement=["Verse 1"],
         )
 
-        warnings = estimate_slide_overflow(song, "practice")
+        warnings = estimate_slide_overflow(song, "musician")
 
         assert warnings == []
 
@@ -523,7 +542,7 @@ class TestEstimateSlideOverflow:
             "Verse 1 (slide 2)": [f"Note {i}" for i in range(6)]
         }
 
-        warnings = estimate_slide_overflow(song, "practice")
+        warnings = estimate_slide_overflow(song, "musician")
 
         assert len(warnings) == 1
         assert warnings[0].section_name == "Verse 1 (2 of 2)"
@@ -537,13 +556,13 @@ class TestEstimateSlideOverflow:
             arrangement=["Verse 1"],
         )
 
-        warnings = estimate_slide_overflow(song, "performance")
+        warnings = estimate_slide_overflow(song, "audience")
 
         warning = warnings[0]
         assert isinstance(warning, OverflowWarning)
         assert warning.section_name == "Verse 1"
         assert warning.estimated_lines == 20
-        assert warning.max_lines == 16
+        assert warning.max_lines == 18
         assert isinstance(warning.suggestion, str)
 
 

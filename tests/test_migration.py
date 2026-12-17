@@ -226,7 +226,8 @@ class TestMigrationUtility:
         marp = open(_slide_path(slide_id, "marp"), encoding="utf-8").read()
         assert "# Amazing Grace" in marp
         assert "John Newton" in marp
-        assert "Key: G" in marp
+        assert "Display Key: G" in marp
+        assert "Target Key: G" in marp
 
     def test_partial_format_set_is_not_skipped(self):
         """Slides with one or two (but not all three) formats are still migrated."""

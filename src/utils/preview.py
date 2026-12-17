@@ -2,15 +2,19 @@
 
 import re
 import tempfile
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from src.utils.chordpro_parser import ChordPosition, ChordProLine, parse_chordpro
+from src.utils.chordpro_parser import (
+    ChordPosition,
+    ChordProLine,
+    parse_chordpro,
+    scripture_spans_from_payload,
+)
 from src.utils.html_renderer import render_html
-from src.utils.marp_generator import MarpOptions, generate_marp
+from src.utils.marp_generator import MarpOptions, generate_marp, normalize_style
 from src.utils.slide_layout import clamp_lines_per_slide, song_slide_count
-from src.utils.yaml_models import SongSection, SongYAML
+from src.utils.yaml_models import SongSection, SongYAML, song_to_dict
 
 
 def generate_preview(payload: dict[str, Any]) -> dict[str, Any]:
@@ -91,7 +95,11 @@ def generate_saved_slide_preview(slide_id: str) -> dict[str, Any]:
         from src.utils.compiler import _load_song_yaml
 
         song = _load_song_yaml(slide_id)
-        result = _render_song_preview(song, {})
+        payload: dict[str, Any] = {"style": meta.get("style")}
+        saved_options = meta.get("display_options")
+        if isinstance(saved_options, dict) and saved_options:
+            payload["options"] = saved_options
+        result = _render_song_preview(song, payload)
         result.update({
             "id": meta.get("id", slide_id),
             "title": title,
@@ -133,7 +141,7 @@ def _count_rendered_slides(html_content: str) -> int:
 
 def _render_song_preview(song: SongYAML, payload: dict[str, Any]) -> dict[str, Any]:
     options = _options_from_payload(payload.get("options"))
-    style = str(payload.get("style") or "practice")
+    style = normalize_style(payload.get("style"))
     warnings = _preview_warnings(song)
 
     marp_markdown = generate_marp(song, style=style, options=options)
@@ -154,7 +162,7 @@ def _render_song_preview(song: SongYAML, payload: dict[str, Any]) -> dict[str, A
         "html_content": html_content,
         "marp_markdown": marp_markdown,
         "warnings": warnings,
-        "slide_count": _slide_count(song, options),
+        "slide_count": _slide_count(song, options, style),
     }
 
 
@@ -188,7 +196,7 @@ def _inject_preview_css_overrides(html_content: str) -> str:
 def _validate_song_for_regeneration(song: SongYAML) -> dict[str, Any]:
     from src.utils.yaml_api import validate_song_yaml_dict
 
-    return validate_song_yaml_dict(asdict(song))
+    return validate_song_yaml_dict(song_to_dict(song))
 
 
 def _song_from_payload(payload: dict[str, Any]) -> SongYAML:
@@ -225,6 +233,7 @@ def _song_from_payload(payload: dict[str, Any]) -> SongYAML:
         license_number=_optional_string(merged_song.get("license_number")) or _optional_string(merged_song.get("ccli_number")),
         copyright=_optional_string(merged_song.get("copyright")),
         original_key=_optional_string(merged_song.get("original_key")) or "unknown",
+        display_key=_optional_string(merged_song.get("display_key")),
         target_key=str(merged_song.get("target_key") or "unknown").strip() or "unknown",
         bpm=merged_song.get("bpm"),
         time_signature=_optional_string(merged_song.get("time_signature")),
@@ -282,7 +291,11 @@ def _line_from_payload(line_payload: Any) -> ChordProLine:
         if isinstance(chord_payload, dict)
     ]
 
-    return ChordProLine(text=text, chords=chords)
+    return ChordProLine(
+        text=text,
+        chords=chords,
+        scriptures=scripture_spans_from_payload(line_payload.get("scriptures")),
+    )
 
 
 def _arrangement_from_payload(
@@ -383,9 +396,17 @@ def _preview_warnings(song: SongYAML) -> list[str]:
     ]
 
 
-def _slide_count(song: SongYAML, options: MarpOptions | None = None) -> int:
+def _slide_count(
+    song: SongYAML,
+    options: MarpOptions | None = None,
+    style: str = "musician",
+) -> int:
     resolved = options or MarpOptions()
-    return song_slide_count(song, resolved.max_lines_per_slide)
+    return song_slide_count(
+        song,
+        resolved.max_lines_per_slide,
+        lyrics_only=normalize_style(style) == "audience",
+    )
 
 
 def _practice_notes_from_payload(practice_notes_payload: Any) -> dict[str, list[str]] | None:

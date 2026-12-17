@@ -2,8 +2,14 @@
 
 import re
 
-from src.utils.chord_parser import CHORD_TOKEN_RE, get_semitone_shift, transpose_chord_string
-from src.utils.chordpro_parser import ChordPosition, ChordProLine
+from src.utils.chord_parser import (
+    CHORD_BRACKET_RE,
+    CHORD_TOKEN_RE,
+    get_semitone_shift,
+    transpose_chord_line_string,
+    transpose_chord_string,
+)
+from src.utils.chordpro_parser import ChordPosition, ChordProLine, parse_scripture_text
 from src.utils.yaml_models import SongSection, SongYAML
 
 
@@ -61,9 +67,11 @@ def _looks_like_chord_line(line: str) -> bool:
 
 def combine_chord_and_lyric_lines(chord_line: str, lyric_line: str) -> ChordProLine:
     """Combine aligned chord and lyric rows into positioned ChordPro data."""
+    text, scriptures = parse_scripture_text(lyric_line.rstrip())
     return ChordProLine(
-        text=lyric_line.rstrip(),
+        text=text,
         chords=_extract_chord_positions(chord_line),
+        scriptures=scriptures,
     )
 
 
@@ -102,7 +110,10 @@ def parse_sections_from_content(content: str) -> dict[str, SongSection]:
                 parsed_lines.append(_chord_only_line(current_line))
                 index += 1
             else:
-                parsed_lines.append(ChordProLine(text=current_line.rstrip(), chords=[]))
+                text, scriptures = parse_scripture_text(current_line.rstrip())
+                parsed_lines.append(
+                    ChordProLine(text=text, chords=[], scriptures=scriptures)
+                )
                 index += 1
 
         sections[section_name] = SongSection(
@@ -112,6 +123,122 @@ def parse_sections_from_content(content: str) -> dict[str, SongSection]:
         )
 
     return sections
+
+
+def is_unknown_key(value: str | None) -> bool:
+    """Return whether a key value is missing or a placeholder."""
+    text = str(value or "").strip()
+    return not text or text.lower() in {"unknown", "none"}
+
+
+def guess_key_from_sections(
+    sections: dict[str, SongSection],
+    arrangement: list[str] | None = None,
+) -> str | None:
+    """Guess the key from the first chord root in song order."""
+    ordered_sections: list[SongSection] = []
+    seen: set[str] = set()
+    for name in arrangement or []:
+        section = sections.get(name)
+        if section is not None and name not in seen:
+            ordered_sections.append(section)
+            seen.add(name)
+    for name, section in sections.items():
+        if name not in seen:
+            ordered_sections.append(section)
+            seen.add(name)
+    for section in ordered_sections:
+        for line in section.lines:
+            for chord_pos in sorted(line.chords, key=lambda item: item.position):
+                chord = str(chord_pos.chord or "").strip()
+                if not chord or not CHORD_TOKEN_RE.fullmatch(chord):
+                    continue
+                root_match = re.match(r"^([A-G](?:#|b)?)", chord)
+                if root_match:
+                    return root_match.group(1)
+    return None
+
+
+def _is_chord_only_row(line: str) -> bool:
+    """Return whether a line is a row of chord symbols and bars."""
+    tokens = re.findall(r"\S+", str(line or "").strip())
+    if not tokens:
+        return False
+    has_chord = False
+    for token in tokens:
+        cleaned = token.strip("|.,;:()[]{}")
+        if not cleaned or cleaned.upper() in {"NC", "N.C."}:
+            continue
+        if re.fullmatch(r"(?:\d+)?[xX×]\d*", cleaned):
+            continue
+        if CHORD_TOKEN_RE.fullmatch(cleaned):
+            has_chord = True
+            continue
+        return False
+    return has_chord
+
+
+def guess_key_from_content(content: str | None) -> str | None:
+    """Guess a key from the first chord in sectioned chart content."""
+    for raw_line in str(content or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        for bracket_chord in CHORD_BRACKET_RE.findall(line):
+            if CHORD_TOKEN_RE.fullmatch(bracket_chord):
+                root = re.match(r"^([A-G](?:#|b)?)", bracket_chord)
+                if root:
+                    return root.group(1)
+        if not _is_chord_only_row(line):
+            continue
+        for token in re.findall(r"\S+", line):
+            cleaned = token.strip("|.,;:()[]{}")
+            if CHORD_TOKEN_RE.fullmatch(cleaned):
+                root = re.match(r"^([A-G](?:#|b)?)", cleaned)
+                if root:
+                    return root.group(1)
+    return None
+
+
+def transpose_content(content: str, from_key: str | None, to_key: str | None) -> str:
+    """Transpose chord rows in sectioned content while preserving layout."""
+    if not from_key or not to_key or from_key == to_key:
+        return content
+    semitones = get_semitone_shift(from_key, to_key)
+    if semitones == 0:
+        return content
+    use_flats = "b" in to_key
+    lines = str(content or "").split("\n")
+    return "\n".join(
+        transpose_chord_line_string(line, semitones, use_flats)
+        if _is_chord_only_row(line)
+        else line
+        for line in lines
+    )
+
+
+def transpose_content_to_target(content: str, target_key: str | None) -> str:
+    """Infer the chart key from its first chord and transpose to target key."""
+    if is_unknown_key(target_key):
+        return content
+    source_key = guess_key_from_content(content)
+    if not source_key:
+        return content
+    return transpose_content(content, source_key, target_key)
+
+
+def infer_original_key_for_target(
+    content: str,
+    original_key: str | None,
+    target_key: str | None,
+) -> tuple[str | None, str]:
+    """Infer a missing source key when a target key is requested, then transpose."""
+    if not is_unknown_key(original_key) or is_unknown_key(target_key):
+        return original_key, content
+    inferred_key = guess_key_from_content(content)
+    if not inferred_key:
+        return original_key, content
+    return inferred_key, transpose_content(content, inferred_key, target_key)
 
 
 def transpose_chordpro_lines(
@@ -138,9 +265,32 @@ def transpose_chordpro_lines(
                 )
                 for chord_pos in line.chords
             ],
+            scriptures=list(line.scriptures),
         )
         for line in lines
     ]
+
+
+def compute_capo(display_key: str | None, target_key: str | None) -> str | None:
+    """Return the capo fret between the displayed key and target key."""
+    source = str(display_key or "").strip()
+    target = str(target_key or "").strip()
+    key_pattern = r"^[A-G][b#]?$"
+    if not re.fullmatch(key_pattern, source) or not re.fullmatch(key_pattern, target):
+        return None
+    semitones = get_semitone_shift(source, target)
+    if semitones == 0:
+        return None
+    return str(semitones)
+
+
+def capitalize_words(text: str) -> str:
+    """Capitalize the first letter of each whitespace-separated word."""
+    return re.sub(
+        r"(^|\s)([^\W\d_])",
+        lambda match: match.group(1) + match.group(2).upper(),
+        text or "",
+    )
 
 
 def convert_to_yaml(song_data: dict, target_key: str | None = None) -> SongYAML:
@@ -148,10 +298,25 @@ def convert_to_yaml(song_data: dict, target_key: str | None = None) -> SongYAML:
     sections = parse_sections_from_content(song_data.get("content", ""))
 
     original_key = str(song_data.get("original_key") or "").strip() or "unknown"
+    content = song_data.get("content", "")
     content_key = song_data.get("key") or song_data.get("target_key") or original_key
     resolved_target_key = target_key or song_data.get("key") or original_key
+    if is_unknown_key(content_key) and not is_unknown_key(resolved_target_key):
+        content_key = guess_key_from_content(content) or content_key
+    explicit_display_key = str(
+        song_data.get("display_key") or song_data.get("key") or ""
+    ).strip()
+    has_explicit_display_key = not is_unknown_key(explicit_display_key)
+    if has_explicit_display_key:
+        # Search results already contain chords in the Display Key. Keep
+        # those chords and let the capo bridge to the Target Key.
+        display_key = explicit_display_key
+    elif not is_unknown_key(resolved_target_key):
+        display_key = resolved_target_key
+    else:
+        display_key = guess_key_from_content(content) or "unknown"
 
-    if content_key != resolved_target_key:
+    if not has_explicit_display_key and content_key != resolved_target_key:
         for section in sections.values():
             section.lines = transpose_chordpro_lines(
                 section.lines,
@@ -159,15 +324,21 @@ def convert_to_yaml(song_data: dict, target_key: str | None = None) -> SongYAML:
                 to_key=resolved_target_key,
             )
 
-    title = (song_data.get("search_name") or song_data.get("title") or "Unknown Title").strip()
+    title = capitalize_words(
+        (song_data.get("search_name") or song_data.get("title") or "Unknown Title").strip()
+    )
     artist = (song_data.get("artist") or "").strip()
     source_url = (song_data.get("source_url") or "").strip()
+    explicit_capo = str(song_data.get("capo") or "").strip()
+    capo = explicit_capo or compute_capo(display_key, resolved_target_key)
 
     return SongYAML(
         title=title,
         authors=[artist] if artist else ["Unknown"],
         original_key=original_key,
+        display_key=display_key,
         target_key=resolved_target_key,
+        capo=capo,
         sections=sections,
         arrangement=list(sections),
         source_urls=[source_url] if source_url else [],

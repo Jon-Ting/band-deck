@@ -2,7 +2,6 @@
 
 import json
 import re
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +9,7 @@ from jsonschema import Draft202012Validator
 
 from src.utils.song_validator import CHORD_FORMAT_GUIDE, format_invalid_chord_message
 from src.utils.yaml_converter import convert_to_yaml
-from src.utils.yaml_models import SongYAML
+from src.utils.yaml_models import SongYAML, song_to_dict
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schema" / "song.schema.json"
 
@@ -43,6 +42,7 @@ _FIELD_INFO = {
     "license_number": ("License number", "Add text such as '1234567'."),
     "copyright": ("Copyright", "Add text such as '© 2024 Writer'."),
     "original_key": ("Original key", _KEY_GUIDE),
+    "display_key": ("Display key", _KEY_GUIDE),
     "target_key": ("Target key", _KEY_GUIDE),
     "bpm": ("BPM", _BPM_GUIDE),
     "time_signature": ("Time signature", _TIME_SIGNATURE_GUIDE),
@@ -64,6 +64,12 @@ _FIELD_INFO = {
     "notes": ("Section notes", "Add a list of text notes, or leave it empty."),
     "text": ("Lyric text", "Add the words to sing on this line."),
     "chords": ("Chords", "Add chord entries with a chord symbol and position."),
+    "scriptures": (
+        "Scripture spans",
+        "Add start and end character positions for each scripture range.",
+    ),
+    "start": ("Scripture start", "Use a zero-based character index in the lyric text."),
+    "end": ("Scripture end", "Use a character index after the scripture text."),
     "chord": ("Chord symbol", CHORD_FORMAT_GUIDE),
     "position": (
         "Chord position",
@@ -261,6 +267,10 @@ def _humanize_schema_error(error: Any) -> str:
             return f"BPM {value} is too low. {_BPM_GUIDE}"
         if field == "position":
             return "Chord position cannot be negative. Use 0 for the start of the line."
+        if field == "start":
+            return "Scripture start cannot be negative. Use a zero-based character index in the lyric text."
+        if field == "end":
+            return "Scripture end must be after its start. Use a character index after the scripture text."
         if field == "repeat":
             return "Section repeat must be at least 1."
         return f"{label} must be at least {error.validator_value}."
@@ -361,7 +371,13 @@ def _song_data_from_request(payload: dict[str, Any]) -> tuple[dict[str, Any], di
                 chart.get("original_key"),
                 song_data.get("original_key"),
             ),
-            "key": _first_present(chart.get("key"), song_data.get("key")),
+            "key": _first_present(payload.get("key"), chart.get("key"), song_data.get("key")),
+            "display_key": _first_present(
+                payload.get("display_key"),
+                metadata.get("display_key"),
+                chart.get("display_key"),
+                song_data.get("display_key"),
+            ),
             "target_key": _first_present(
                 payload.get("target_key"),
                 chart.get("target_key"),
@@ -386,7 +402,76 @@ def _song_data_from_request(payload: dict[str, Any]) -> tuple[dict[str, Any], di
 
 def song_yaml_to_dict(song: SongYAML) -> dict[str, Any]:
     """Convert nested song YAML dataclasses into JSON-serializable dictionaries."""
-    return asdict(song)
+    return song_to_dict(song)
+
+
+def _scripture_span_errors(song_yaml: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return cross-field errors for scripture spans.
+
+    JSON Schema checks integer types and non-negative indexes. These checks
+    also require a non-empty range that stays inside the lyric text.
+    """
+    errors: list[dict[str, Any]] = []
+    sections = song_yaml.get("sections")
+    if not isinstance(sections, dict):
+        return errors
+
+    for section_name, section in sections.items():
+        if not isinstance(section, dict):
+            continue
+        lines = section.get("lines")
+        if not isinstance(lines, list):
+            continue
+        for line_index, line in enumerate(lines):
+            if not isinstance(line, dict):
+                continue
+            text = line.get("text")
+            spans = line.get("scriptures")
+            if not isinstance(text, str) or not isinstance(spans, list):
+                continue
+            for span_index, span in enumerate(spans):
+                if not isinstance(span, dict):
+                    continue
+                start = span.get("start")
+                end = span.get("end")
+                if (
+                    not isinstance(start, int)
+                    or isinstance(start, bool)
+                    or not isinstance(end, int)
+                    or isinstance(end, bool)
+                ):
+                    continue
+                # Negative values are reported by the JSON Schema minimum rule.
+                if start < 0 or end < 1:
+                    continue
+                path = (
+                    f"$.sections.{section_name}.lines.{line_index}"
+                    f".scriptures.{span_index}.end"
+                )
+                location = f"section '{section_name}', line {line_index + 1}"
+                if end <= start:
+                    errors.append(
+                        {
+                            "message": (
+                                f"Scripture span in {location} must end after its "
+                                "start. Add a non-empty range."
+                            ),
+                            "path": path,
+                            "schema_path": "#/custom/scriptureSpan/endAfterStart",
+                        }
+                    )
+                elif end > len(text):
+                    errors.append(
+                        {
+                            "message": (
+                                f"Scripture span in {location} ends at {end}, past "
+                                f"the end of the lyric text ({len(text)} characters)."
+                            ),
+                            "path": path,
+                            "schema_path": "#/custom/scriptureSpan/endInsideText",
+                        }
+                    )
+    return errors
 
 
 def validate_song_yaml_dict(song_yaml: dict[str, Any]) -> dict[str, Any]:
@@ -411,16 +496,19 @@ def validate_song_yaml_dict(song_yaml: dict[str, Any]) -> dict[str, Any]:
         if error.validator == "type" or tuple(error.path) not in type_error_paths
     ]
 
+    validation_errors = [
+        {
+            "message": _humanize_schema_error(error),
+            "path": "$" + "".join(f".{part}" for part in error.path),
+            "schema_path": "#/" + "/".join(str(part) for part in error.schema_path),
+        }
+        for error in errors
+    ]
+    validation_errors.extend(_scripture_span_errors(song_yaml))
+    validation_errors.sort(key=lambda item: item["path"])
     return {
-        "valid": not errors,
-        "errors": [
-            {
-                "message": _humanize_schema_error(error),
-                "path": "$" + "".join(f".{part}" for part in error.path),
-                "schema_path": "#/" + "/".join(str(part) for part in error.schema_path),
-            }
-            for error in errors
-        ],
+        "valid": not validation_errors,
+        "errors": validation_errors,
     }
 
 
@@ -448,6 +536,7 @@ def generate_yaml_response(payload: dict[str, Any]) -> dict[str, Any]:
         "license_number",
         "copyright",
         "original_key",
+        "display_key",
         "bpm",
         "time_signature",
         "capo",

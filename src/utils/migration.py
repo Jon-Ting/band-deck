@@ -30,7 +30,6 @@ import json
 import logging
 import os
 import re
-from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -38,10 +37,11 @@ from typing import Any, Iterable
 import yaml
 
 from src.utils.chord_parser import normalize_chord_superscripts
+from src.utils.data_paths import get_data_dir
 from src.utils.html_renderer import RenderError, render_html
 from src.utils.marp_generator import MarpOptions, generate_marp
 from src.utils.slide_storage import _meta_path, _slide_path, list_slides
-from src.utils.yaml_models import SongSection, SongYAML
+from src.utils.yaml_models import SongSection, SongYAML, song_to_dict
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +67,7 @@ def _build_placeholder_song(meta: dict[str, Any]) -> SongYAML:
         authors=[artist] if artist else ["Unknown"],
         license_number=meta.get("license_number") or meta.get("ccli_number"),
         original_key=key,
+        display_key=key,
         target_key=key,
         bpm=meta.get("bpm"),
         time_signature=meta.get("time_signature"),
@@ -94,7 +95,7 @@ def _write_yaml(slide_id: str, song: SongYAML) -> str:
     path = _slide_path(slide_id, "yaml")
     with open(path, "w", encoding="utf-8") as yaml_file:
         yaml.safe_dump(
-            asdict(song),
+            song_to_dict(song),
             yaml_file,
             sort_keys=False,
             allow_unicode=True,
@@ -163,14 +164,14 @@ def _migrate_one(meta: dict[str, Any]) -> bool:
 
     song = _build_placeholder_song(meta)
     # Legacy placeholder songs carry only metadata (no real chords/lyrics),
-    # so use the practice-style preset and explicitly force the metadata bar
+    # so use the musician-style preset and explicitly force the metadata bar
     # so musicians can still see the song title, key, and authors on the
     # rendered placeholder deck.
     placeholder_options = MarpOptions(
         show_metadata=True,
         show_practice_notes=False,
     )
-    marp_markdown = generate_marp(song, style="practice", options=placeholder_options)
+    marp_markdown = generate_marp(song, style="musician", options=placeholder_options)
 
     filenames = dict(meta.get("filenames") or {})
     filenames["yaml"] = _write_yaml(slide_id, song)
@@ -277,7 +278,9 @@ def default_song_yaml_paths(project_root: Path | None = None) -> list[Path]:
     current working directory by default). Returns an empty list when
     the directory is missing.
     """
-    base = (project_root or Path.cwd()) / "data" / "songs"
+    base = (
+        (Path(project_root) / "data" if project_root else get_data_dir()) / "songs"
+    )
     if not base.is_dir():
         return []
     paths: list[Path] = []

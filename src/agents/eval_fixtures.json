@@ -3,9 +3,9 @@
   "description": "Fixed offline G1-G4 requests and failure-path scenarios for agent evaluation. No network access or Marp CLI is used.",
   "fixtures": [
     {
-      "id": "g1-amazing-grace-practice",
+      "id": "g1-amazing-grace-musician",
       "goal": "G1",
-      "request": {"text": "Make a practice deck for Amazing Grace in G"},
+      "request": {"text": "Make a musician deck for Amazing Grace in G"},
       "song": {
         "title": "Amazing Grace",
         "search_name": "Amazing Grace",
@@ -19,7 +19,7 @@
     {
       "id": "g1-amazing-grace-transposed",
       "goal": "G1",
-      "request": {"text": "Make a performance deck for Amazing Grace in A"},
+      "request": {"text": "Make an audience deck for Amazing Grace in A"},
       "song": {
         "title": "Amazing Grace",
         "search_name": "Amazing Grace",
@@ -31,9 +31,9 @@
       "expect": {"found": true, "title": "Amazing Grace", "key": "A", "valid": true}
     },
     {
-      "id": "g1-holy-holy-holy-simple",
+      "id": "g1-holy-holy-holy-audience",
       "goal": "G1",
-      "request": {"text": "Make a simple deck for Holy Holy Holy by Reginald Heber in D"},
+      "request": {"text": "Make an audience deck for Holy Holy Holy by Reginald Heber in D"},
       "song": {
         "title": "Holy Holy Holy",
         "search_name": "Holy Holy Holy",
@@ -47,7 +47,7 @@
     {
       "id": "g1-long-verse-overflow",
       "goal": "G1",
-      "request": {"text": "Make a practice deck for Long Verse Song"},
+      "request": {"text": "Make a musician deck for Long Verse Song"},
       "song": {
         "title": "Long Verse Song",
         "search_name": "Long Verse Song",
@@ -267,7 +267,7 @@
     {
       "id": "g1-approval-time-limit",
       "goal": "G1",
-      "request": {"text": "Make a practice deck for Amazing Grace in G"},
+      "request": {"text": "Make a musician deck for Amazing Grace in G"},
       "song": {
         "title": "Amazing Grace",
         "search_name": "Amazing Grace",

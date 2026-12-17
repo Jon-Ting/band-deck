@@ -196,7 +196,7 @@ def test_request_intake_normalizes_request_and_validates_fields():
     assert result.source == "deterministic"
     request = result.data["request"]
     assert request["song"] == "Amazing Grace"
-    assert request["style"] == "practice"
+    assert request["style"] == "musician"
     assert request["outputs"] == ["yaml", "marp", "html"]
     assert result.data["ready"] is True
     assert result.data["questions"] == []
@@ -399,7 +399,7 @@ def test_deck_build_creates_canonical_marp_and_html(monkeypatch):
                 "song": "Amazing Grace",
                 "artist": "Traditional",
                 "key": "A",
-                "style": "practice",
+                "style": "musician",
                 "outputs": ["yaml", "marp", "html"],
             },
             "song": replace(_song_fixture(), target_key="A"),
@@ -425,7 +425,7 @@ def test_deck_validate_reports_validation_overflow_and_licensing():
     result = execute_skill(
         "deck-validate",
         {
-            "request": {"style": "practice"},
+            "request": {"style": "musician"},
             "song": _song_fixture(),
             "review_items": ["Source came from the internet."],
         },
@@ -445,7 +445,7 @@ def test_deck_validate_reports_validation_overflow_and_licensing():
     ]
     overflow = execute_skill(
         "deck-validate",
-        {"request": {"style": "practice"}, "song": long_song},
+        {"request": {"style": "musician"}, "song": long_song},
     )
     assert any(
         entry["section_name"] == "Verse 1"
@@ -456,7 +456,7 @@ def test_deck_validate_reports_validation_overflow_and_licensing():
     invalid_song.sections["Verse 1"].lines[0].chords[0] = ChordPosition("H", 0)
     invalid = execute_skill(
         "deck-validate",
-        {"request": {"style": "practice"}, "song": invalid_song},
+        {"request": {"style": "musician"}, "song": invalid_song},
     )
     assert invalid.data["validation"]["is_valid"] is False
     assert any("Invalid chord" in error for error in invalid.data["validation"]["errors"])
@@ -522,7 +522,7 @@ def test_agent_plan_endpoint_returns_g1_plan_with_ai_off(monkeypatch, tmp_path):
                 "song": "Amazing Grace",
                 "artist": "Traditional",
                 "key": "G",
-                "style": "practice",
+                "style": "musician",
                 "outputs": ["yaml", "marp", "html"],
             },
         },
@@ -608,7 +608,7 @@ def test_agent_run_endpoint_executes_g1_deterministically(monkeypatch, tmp_path)
                 "song": "Amazing Grace",
                 "artist": "Traditional",
                 "key": "A",
-                "style": "practice",
+                "style": "musician",
                 "outputs": ["yaml", "marp", "html"],
             },
         },

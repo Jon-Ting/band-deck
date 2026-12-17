@@ -8,11 +8,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from src.utils.data_paths import get_data_dir
 from src.utils.song_validator import check_licensing
 from src.utils.yaml_models import SongYAML
 
-ROOT_DIR = Path(__file__).resolve().parent.parent.parent
-EXPORTS_DIR = ROOT_DIR / "data" / "exports"
+EXPORTS_DIR = get_data_dir() / "exports"
 
 
 def _clean_text(value: Any) -> str | None:

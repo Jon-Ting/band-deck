@@ -5,7 +5,8 @@ including metadata, sections with ChordPro-formatted lyrics, and arrangement.
 """
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from typing import Any
 
 from src.utils.chordpro_parser import ChordProLine
 
@@ -50,6 +51,7 @@ class SongYAML:
     license_number: str | None = None
     copyright: str | None = None
     original_key: str | None = None
+    display_key: str | None = None
     target_key: str = "unknown"
     bpm: int | None = None
     time_signature: str | None = None
@@ -58,3 +60,20 @@ class SongYAML:
     arrangement: list[str] = field(default_factory=list)
     practice_notes: dict[str, list[str]] | None = None
     source_urls: list[str] = field(default_factory=list)
+
+
+def song_to_dict(song: SongYAML) -> dict[str, Any]:
+    """Return a YAML/JSON-ready song dict, omitting empty scripture lists."""
+    data = asdict(song)
+    sections = data.get("sections")
+    if isinstance(sections, dict):
+        for section in sections.values():
+            if not isinstance(section, dict):
+                continue
+            lines = section.get("lines")
+            if not isinstance(lines, list):
+                continue
+            for line in lines:
+                if isinstance(line, dict) and not line.get("scriptures"):
+                    line.pop("scriptures", None)
+    return data

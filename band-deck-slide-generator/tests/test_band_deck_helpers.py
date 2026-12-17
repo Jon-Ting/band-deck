@@ -69,8 +69,7 @@ class RenderChordproLineTests(unittest.TestCase):
             {"chordpro": "[C\u1d50\u1d43\u02b2\u2077]Amazing grace"}
         )
 
-        assert "Cmaj" in rendered
-        assert "<sup>7</sup>" in rendered
+        assert "Cmaj<sup>7</sup>" in rendered
         assert rendered.count('class="chord-line"') == 1
         # Unicode modifier letters should be stripped from output.
         for codepoint in ["\u1d50", "\u1d43", "\u02b2", "\u2077"]:
@@ -80,6 +79,31 @@ class RenderChordproLineTests(unittest.TestCase):
         rendered = render_chordpro_line({"chordpro": "plain lyric line"})
 
         assert rendered == '<div class="lyric-line">plain lyric line</div>'
+
+    def test_scripture_markers_style_text_and_keep_chord_columns(self) -> None:
+        rendered = render_chordpro_line(
+            {"chordpro": "[G]For {{God}} so [C]loved"}
+        )
+
+        assert '<div class="line-pair">' in rendered
+        assert '<div class="chord-line">G          C</div>' in rendered
+        assert (
+            '<div class="lyric-line">For '
+            '<span class="scripture">God</span> so loved</div>'
+        ) in rendered
+        assert "{{" not in rendered
+        assert "}}" not in rendered
+
+    def test_invalid_bracket_token_stays_in_lyric_with_scripture(self) -> None:
+        rendered = render_chordpro_line(
+            {"chordpro": "[C D] {{God}} so [G]loved"}
+        )
+
+        assert (
+            '<div class="lyric-line">[C D] '
+            '<span class="scripture">God</span> so loved</div>'
+        ) in rendered
+        assert f'<div class="chord-line">{" " * 13}G</div>' in rendered
 
 
 class GeneratePracticeMarpTests(unittest.TestCase):

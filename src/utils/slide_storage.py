@@ -3,11 +3,11 @@ import json
 import uuid
 import yaml
 from datetime import datetime, timezone
-from pathlib import Path
+from src.utils.data_paths import get_data_dir
 from typing import List, Optional
 import logging
 
-SLIDES_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "saved_slides"
+SLIDES_DIR = get_data_dir() / "saved_slides"
 SLIDES_DIR.mkdir(parents=True, exist_ok=True)
 
 # Single source of truth for save/download format tokens. ``pptx`` and
@@ -72,6 +72,12 @@ def save_slide(song_data: dict, formats: List[str] | None = None) -> dict:
     if formats is None:
         formats = ["yaml", "marp", "html"]
 
+    from src.utils.marp_generator import normalize_style
+
+    saved_style = normalize_style(song_data.get("style"))
+    display_options = song_data.get("display_options") or song_data.get("options")
+    if not isinstance(display_options, dict):
+        display_options = None
     slide_id = str(uuid.uuid4())
     meta_path = _meta_path(slide_id)
 
@@ -85,9 +91,9 @@ def save_slide(song_data: dict, formats: List[str] | None = None) -> dict:
     # Legacy raw search payloads without sections keep placeholder files.
     structured_song = None
     if isinstance(song_data.get("sections"), dict) and song_data.get("sections"):
-        from dataclasses import asdict
         from src.utils.preview import _options_from_payload, _song_from_payload
         from src.utils.marp_generator import generate_marp
+        from src.utils.yaml_models import song_to_dict
 
         try:
             structured_song = _song_from_payload({"song": song_data})
@@ -97,14 +103,15 @@ def save_slide(song_data: dict, formats: List[str] | None = None) -> dict:
         except (ValueError, TypeError, KeyError) as exc:
             raise ValueError(f"Invalid song data: {exc}") from exc
 
-        style = str(song_data.get("style") or "practice")
-        marp_markdown = generate_marp(structured_song, style=style, options=marp_options)
+        marp_markdown = generate_marp(
+            structured_song, style=saved_style, options=marp_options
+        )
 
         if "yaml" in formats:
             yaml_path = _slide_path(slide_id, "yaml")
             with open(yaml_path, "w", encoding="utf-8") as f:
                 yaml.safe_dump(
-                    asdict(structured_song),
+                    song_to_dict(structured_song),
                     f,
                     default_flow_style=False,
                     allow_unicode=True,
@@ -170,15 +177,18 @@ def save_slide(song_data: dict, formats: List[str] | None = None) -> dict:
         "id": slide_id,
         "title": song_data.get("search_name") or song_data.get("title"),
         "artist": song_data.get("artist"),
-        "key": (
+                "key": (
             structured_song.target_key
             if structured_song is not None
             else (song_data.get("key") or "unknown")
         ),
+        "style": saved_style,
         "filenames": filenames,
         "created_at": timestamp,
         "updated_at": timestamp,
     }
+    if display_options:
+        meta["display_options"] = display_options
 
     # Add optional fields if present in song_data
     if "bpm" in song_data:
@@ -286,15 +296,34 @@ def update_slide(slide_id: str, request_data: dict) -> dict:
         raise ValueError(f"Invalid formats: {invalid_formats}")
 
     # Reconstruct SongYAML from dict for YAML/Marp/HTML/PPTX generation
-    from src.utils.preview import _song_from_payload
-    from src.utils.marp_generator import generate_marp, MarpOptions
+    from src.utils.preview import _options_from_payload, _song_from_payload
+    from src.utils.marp_generator import generate_marp, normalize_style
     from src.utils.html_renderer import render_html, render_pptx
-    from dataclasses import asdict
+    from src.utils.yaml_models import song_to_dict
 
     try:
         song = _song_from_payload({"song": song_data})
     except (ValueError, KeyError, TypeError) as e:
         raise ValueError(f"Invalid song data: {e}")
+
+    style = normalize_style(
+        request_data.get("style")
+        or song_data.get("style")
+        or existing_meta.get("style")
+    )
+    display_options = (
+        request_data.get("display_options")
+        or request_data.get("options")
+        or song_data.get("display_options")
+        or song_data.get("options")
+        or existing_meta.get("display_options")
+    )
+    if not isinstance(display_options, dict) or not display_options:
+        display_options = None
+    try:
+        marp_options = _options_from_payload(display_options)
+    except (ValueError, TypeError) as e:
+        raise ValueError(f"Invalid display options: {e}") from e
 
     # Current timestamp in ISO 8601 UTC format
     timestamp = datetime.now(timezone.utc).isoformat()
@@ -306,14 +335,13 @@ def update_slide(slide_id: str, request_data: dict) -> dict:
     if "yaml" in formats:
         yaml_path = _slide_path(slide_id, "yaml")
         with open(yaml_path, "w", encoding="utf-8") as f:
-            yaml.safe_dump(asdict(song), f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+            yaml.safe_dump(song_to_dict(song), f, default_flow_style=False, allow_unicode=True, sort_keys=False)
         filenames["yaml"] = os.path.basename(yaml_path)
         logger.info(f"Regenerated YAML for slide {slide_id}")
 
     if "marp" in formats:
         marp_path = _slide_path(slide_id, "marp")
-        options = MarpOptions()
-        marp_markdown = generate_marp(song, style="practice", options=options)
+        marp_markdown = generate_marp(song, style=style, options=marp_options)
         with open(marp_path, "w", encoding="utf-8") as f:
             f.write(marp_markdown)
         filenames["marp"] = os.path.basename(marp_path)
@@ -322,8 +350,7 @@ def update_slide(slide_id: str, request_data: dict) -> dict:
     if "html" in formats:
         html_path = _slide_path(slide_id, "html")
         # Generate Marp markdown first
-        options = MarpOptions()
-        marp_markdown = generate_marp(song, style="practice", options=options)
+        marp_markdown = generate_marp(song, style=style, options=marp_options)
 
         # Render HTML using Marp CLI
         try:
@@ -344,8 +371,7 @@ def update_slide(slide_id: str, request_data: dict) -> dict:
         # ``generate_marp`` call is in-process marp-template assembly
         # (not shelling out to Marp CLI), so repeating it across branches
         # is cheap and keeps each branch self-contained.
-        options = MarpOptions()
-        marp_markdown = generate_marp(song, style="practice", options=options)
+        marp_markdown = generate_marp(song, style=style, options=marp_options)
         pptx_path = _slide_path(slide_id, "pptx")
         try:
             render_pptx(marp_markdown, output_path=pptx_path, timeout=30)
@@ -367,10 +393,13 @@ def update_slide(slide_id: str, request_data: dict) -> dict:
         "title": song.title,
         "artist": ", ".join(song.authors) if song.authors else None,
         "key": song.target_key,
+        "style": style,
         "filenames": filenames,
         "created_at": existing_meta.get("created_at", timestamp),  # Preserve original creation time
         "updated_at": timestamp,
     }
+    if display_options:
+        meta["display_options"] = display_options
 
     # Add optional fields if present
     if song.bpm is not None:

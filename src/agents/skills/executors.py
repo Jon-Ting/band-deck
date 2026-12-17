@@ -16,7 +16,12 @@ from src.agents.text_request import parse_free_text_request
 from src.utils.arrangement_engine import propose_arrangement, validate_arrangement
 from src.utils.chord_parser import get_semitone_shift, is_valid_chord
 from src.utils.compiler import compile_slides_html
-from src.utils.marp_generator import generate_marp
+from src.utils.marp_generator import (
+    DEFAULT_STYLE,
+    VALID_STYLES,
+    generate_marp,
+    normalize_style,
+)
 from src.utils.preview import generate_preview
 from src.utils.search import search_song
 from src.utils.skill_adapter import canonical_from_song
@@ -35,7 +40,6 @@ from src.utils.yaml_models import SongSection, SongYAML
 logger = logging.getLogger(__name__)
 
 KEY_RE = re.compile(r"^[A-G](?:b|#)?m?$")
-VALID_STYLES = ("practice", "performance", "simple")
 VALID_OUTPUTS = ("yaml", "marp", "html")
 DEFAULT_OUTPUTS = ["yaml", "marp", "html"]
 
@@ -116,12 +120,16 @@ def _request_intake(state: dict[str, Any]) -> SkillResult:
         checks.append(check("key_valid_if_given", True))
 
     style_value = pick_or_text("style")
-    style = str(style_value).strip().lower() if style_value is not None else "practice"
+    style = (
+        str(style_value).strip().lower()
+        if style_value is not None
+        else DEFAULT_STYLE
+    )
     style_ok = style in VALID_STYLES
     checks.append(check("style_valid_if_given", style_ok, style))
     if not style_ok:
         errors.append(
-            ("style", f"Invalid style '{style}'. Use practice, performance, or simple.")
+            ("style", f"Invalid style '{style}'. Use musician or audience.")
         )
 
     raw_outputs = pick_or_text("outputs", "formats")
@@ -662,7 +670,7 @@ def _deck_build(state: dict[str, Any]) -> SkillResult:
             error="No song is available to build a deck from.",
         )
 
-    style = str(request_data.get("style") or "practice")
+    style = normalize_style(request_data.get("style"))
     outputs = list(request_data.get("outputs") or DEFAULT_OUTPUTS)
     try:
         canonical = canonical_from_song(
@@ -696,7 +704,9 @@ def _deck_build(state: dict[str, Any]) -> SkillResult:
             warnings = list(preview.get("warnings") or [])
         else:
             marp_markdown = generate_marp(song, style=style)
-            slide_count = song_slide_count(song)
+            slide_count = song_slide_count(
+                song, lyrics_only=style == "audience"
+            )
     except Exception as exc:  # noqa: BLE001 - renderer failures become typed results
         return SkillResult(
             skill="deck-build",
@@ -738,7 +748,7 @@ def _deck_validate(state: dict[str, Any]) -> SkillResult:
             error="No song is available to validate.",
         )
 
-    style = str(request_data.get("style") or "practice")
+    style = normalize_style(request_data.get("style"))
     validation = validate_song(song)
     schema_validation = validate_song_yaml_dict(asdict(song))
     overflow_warnings = estimate_slide_overflow(song, style)
@@ -808,7 +818,7 @@ def _deck_fix(state: dict[str, Any]) -> SkillResult:
             error="No song is available to fix.",
         )
 
-    style = str(state.get("style") or request_data.get("style") or "practice")
+    style = normalize_style(state.get("style") or request_data.get("style"))
     if state.get("approval_granted") is not True:
         validation = state.get("validation") if isinstance(state.get("validation"), dict) else {}
         fixes = propose_fixes(song, style, validation)
@@ -886,7 +896,7 @@ def _library_store(state: dict[str, Any]) -> SkillResult:
             "artist": request_data.get("artist")
             or (song.authors[0] if song.authors else None),
             "key": song.target_key,
-            "style": str(request_data.get("style") or "practice"),
+            "style": normalize_style(request_data.get("style")),
         }
     )
     for optional_field in ("bpm", "time_signature", "license_number"):

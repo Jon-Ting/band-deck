@@ -20,15 +20,15 @@ from jsonschema.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
 
-# Bracketed ``[Chord]`` tokens using the unified grammar from
-# ``src.utils.chord_parser``. Tighter than the legacy permissive
-# matcher (which accepted arbitrary bracket content) and now rejects
-# non-chord tokens such as ``[C D]`` while accepting alterations like
-# ``[G7b9]`` and ``[Bm7b5]``.
 from src.utils.chord_parser import (  # noqa: E402
     CHORD_BRACKET_RE,
     format_chord_inner,
     normalize_chord_superscripts,
+)
+from src.utils.chordpro_parser import (  # noqa: E402
+    ScriptureSpan,
+    format_scripture_html,
+    parse_scripture_text,
 )
 
 
@@ -211,7 +211,8 @@ def render_chordpro_line(line: Any) -> str:
     :func:`src.utils.chord_parser.format_chord_inner` so its components
     render prettily:
 
-    * Extensions (``7``, ``b9``, ``#11``) become ``<sup>...</sup>``.
+    * Suspensions and added-tone suffixes (``sus2``, ``add9``) and
+      extensions (``7``, ``b9``, ``#11``) become ``<sup>...</sup>``.
     * Slash bass becomes ``<span class="bass">/B♭</span>`` so CSS can
       shrink + dim it.
     * Accidentals render as ``♯`` / ``♭`` music typography instead of
@@ -227,26 +228,51 @@ def render_chordpro_line(line: Any) -> str:
     if not source:
         return ""
 
-    # Normalise Unicode-typographic chord text (``Cᵐᵃʲ⁷`` -> ``Cmaj7``,
-    # ``D/F♯`` -> ``D/F#``) before bracket matching so the ASCII-only
-    # grammar regex sees what the parser would actually accept.
-    normalised_source = normalize_chord_superscripts(source)
+    # Remove ``{{scripture}}`` markers first, then match valid bracketed
+    # chords against the visible text. Invalid bracket tokens such as
+    # ``[C D]`` stay in the lyric row, matching the portable package's
+    # chord grammar.
+    visible_source, raw_scriptures = parse_scripture_text(source)
+    normalised_source = normalize_chord_superscripts(visible_source)
 
     chord_cells: list[tuple[int, str]] = []
+    chord_ranges: list[tuple[int, int]] = []
     lyric_parts: list[str] = []
     index = 0
     lyric_column = 0
     for match in CHORD_BRACKET_RE.finditer(normalised_source):
-        before = source[index : match.start()]
+        before = visible_source[index : match.start()]
         lyric_parts.append(before)
         lyric_column += len(before)
         chord_cells.append((lyric_column, match.group(1)))
+        chord_ranges.append((match.start(), match.end()))
         index = match.end()
-
-    lyric_parts.append(source[index:])
+    lyric_parts.append(visible_source[index:])
     lyric = "".join(lyric_parts)
+
+    def map_boundary(position: int) -> int:
+        """Map a visible-source boundary past removed chord tokens."""
+        removed = 0
+        for chord_start, chord_end in chord_ranges:
+            if position <= chord_start:
+                break
+            if position >= chord_end:
+                removed += chord_end - chord_start
+            else:
+                removed += position - chord_start
+                break
+        return position - removed
+
+    scriptures: list[ScriptureSpan] = []
+    for span in raw_scriptures:
+        start = map_boundary(span.start)
+        end = map_boundary(span.end)
+        if end > start:
+            scriptures.append(ScriptureSpan(start=start, end=end))
+    lyric_html = format_scripture_html(lyric, scriptures)
+
     if not chord_cells:
-        return f'<div class="lyric-line">{html.escape(lyric)}</div>'
+        return f'<div class="lyric-line">{lyric_html}</div>'
 
     chord_line: list[str] = []
     for column, chord in chord_cells:
@@ -263,7 +289,7 @@ def render_chordpro_line(line: Any) -> str:
     return (
         '<div class="line-pair">'
         f'<div class="chord-line">{"".join(chord_line).rstrip()}</div>'
-        f'<div class="lyric-line">{html.escape(lyric)}</div>'
+        f'<div class="lyric-line">{lyric_html}</div>'
         "</div>"
     )
 
@@ -456,6 +482,11 @@ h1, h2 {
   color: #111827;
   font-size: var(--lyric-font-size);
   line-height: 1.1;
+}
+.scripture {
+  color: #7c3aed;
+  font-style: italic;
+  font-weight: 700;
 }
 .bar-line {
   font-family: "Courier New", monospace;
@@ -682,8 +713,9 @@ def _format_bar_cells(row: Any) -> str:
 
     Each string cell passes through
     :func:`src.utils.chord_parser.format_chord_inner` so altered dominants
-    (``G7b9#11``) and slash voicings (``D/F#``) render with ``<sup>``
-    extensions and a ``<span class="bass">`` bass portion. Sustain
+    (``G7b9#11``), suspended/added chords (``G7sus4``, ``G7add9``), and
+    slash voicings (``D/F#``) render with ``<sup>`` suffix markup and a
+    ``<span class="bass">`` bass portion. Sustain
     dashes (``-``), custom bar labels, and any other non-chord string
     input fall through ``format_chord_inner``'s invalid-input escape
     path (``html.escape``) so the result is HTML-safe — the caller no

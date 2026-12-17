@@ -36,10 +36,38 @@ Flask App
 - **Does not** contain business logic.
 
 ### `src/utils/search.py`
-- Tries Worship Together first and falls back to WorshipCommons (`src/utils/worship_commons_search.py`) when no page is found. New sources register their own fetch + parse helpers; source selection lives in `search_song()`.
-- Parses `<div class="chord-pro-line">` / `<div class="chord-pro-segment">` elements (the granularity used by the current bootstrap source) to extract interleaved chord + lyric pairs, grouped into named sections.
-- Transposes chords: reads the original key from source metadata (the current bootstrap reads `<meta property="cludo:originalKey">`), calculates semitone shift, and rewrites each chord symbol.
-- Returns a plain dict with an optional `source_name`; knows nothing about PowerPoint or HTTP.
+- Routes searches in `search_song()` by artist type: CityAlight, Sovereign Grace Music, and Emu Music aliases try public chord charts first (with official lyrics fallback for CityAlight and Emu when no chart exists, and official Sovereign Grace Music charts last for Sovereign Grace Music); generic or empty artists try public-domain hymn chord charts first, then WorshipCommons, then Worship Together, then Ultimate Guitar, with Lyrics Hymn as the last lyrics-only fallback; other explicit artists keep Worship Together then WorshipCommons first, with the new sources as fallbacks. New sources register their own fetch + parse helpers.
+- Parses Worship Together `<div class="chord-pro-line">` / `<div class="chord-pro-segment">` elements to extract interleaved chord + lyric pairs, grouped into named sections. Retries a title-only slug after an artist slug returns 404, validates the page H1 title, and validates `cludo:writer` / `cludo:worshipLeader` / `cludo:ministry` metadata against an explicit artist. For generic or empty artists, a failed direct slug falls back to Worship Together's public Cludo search and checks each result page title and metadata.
+- Transposes chords: reads the original key from source metadata (`<meta property="cludo:originalKey">` for Worship Together), calculates semitone shift, and rewrites each chord symbol.
+- Returns a plain dict with an optional `source_name` and optional `license_number`; knows nothing about PowerPoint or HTTP.
+
+### `src/utils/song_matching.py`
+- Shared title and artist normalisation for search sources: punctuation/case folding, digit-group folding (`10,000` / `10000`), `&`/`and` folding, artist aliases (`City Alight` → `CityAlight`, `Sovereign Grace` → `Sovereign Grace Music`, `Emu` → `Emu Music`), and generic/hymnbook labels (`Traditional`, `Mission Praise`, `Believer's Hymnbook`, and similar).
+- Provides exact title matching (ignoring a trailing parenthetical subtitle on a numbered title such as `Psalm 23 (The Lord's My Shepherd)`, while two different subtitles do not match), `query_title()` for search requests so `&` and `and` search the same, and artist matching so a search does not return a different song.
+
+### `src/utils/ultimate_guitar_search.py`
+- Searches Ultimate Guitar with the song title plus canonical artist, filters to public `Chords` results with an exact title and matching artist, and reads the embedded `.js-store` JSON.
+- Converts `[tab]` / `[ch]` content, inline chord tags, CRLF line endings, repeat markers, and section headers into the shared sectioned plain-text shape, with transposition when the source key is known.
+
+### `src/utils/hymn_search.py`
+- Searches public-domain hymns on WorshipChordBook first, then Hymnal.net for chord charts, with an optional Lyrics Hymn lyrics-only fallback. It accepts an exact title match (plus writer match for a non-generic artist) and parses the chart HTML into the shared sectioned plain-text shape.
+- Transposes each chord token from the chart's key metadata when a target key is requested.
+
+### `src/utils/hymnal_search.py`
+- Searches Hymnal.net and parses its verse chord containers into aligned chord/lyric rows, including split syllables and combined chord spans.
+- Uses the displayed chord key from the page so transposition matches the chart content, and records the lyricist/composer when present.
+
+### `src/utils/lyricshymn_search.py`
+- Searches Lyrics Hymn for hymn lyrics when no chord chart is found, and splits the lyrics into numbered verse sections.
+- Checks the songbook name against an explicit artist and returns lyrics-only results with no key.
+
+### `src/utils/official_lyrics_search.py`
+- Provides lyrics-only fallbacks from official CityAlight song pages and Emu Music song/product pages when no public chord chart exists.
+- Stops at credits and metadata lines, keeps repeated section names distinct, and records CCLI numbers when present.
+
+### `src/utils/sovereign_grace_search.py`
+- Searches the official Sovereign Grace Music WordPress search API, accepts only exact song titles, and selects an official chart from the song page (ChordPro first, then Guitar Chart PDF, Lead Sheet, or Piano/Score).
+- Parses official PDF charts with `pdfminer.six` character coordinates into aligned chord/lyric rows, filters title, credit, notation, and footer rows, keeps section labels, transposes to the target key, and records the chart key and CCLI number when present. For lead sheets, it splits chord and lyric rows at the horizontal position of mid-row section labels, moves a trailing hyphenated syllable into a section that starts on a new system, and numbers unnumbered `Verse` labels.
 
 ### `src/utils/worship_commons_search.py`
 - Searches the public ChurchApps WorshipCommons catalog by `q` and accepts only an exact title match (plus an artist match when a non-generic artist is given).
@@ -51,7 +79,7 @@ Flask App
 - Infers section types (`verse`, `chorus`, `bridge`, `intro`, …) from section names via `infer_section_type()`.
 
 ### `src/utils/marp_generator.py`
-- `generate_marp(song, style, options)` — emits a Marp markdown deck for either the `practice` (chord-over-lyric) or `performance` (lyric only) preset.
+- `generate_marp(song, style, options)` — emits a Marp markdown deck for either the `musician` (chords, notes, navigation) or `audience` (centered lyrics using the Font Size setting, with a default guess that fits the longest lyric line, and copyright and license number) preset.
 - Anchors chord columns above the syllable they apply to so the chord stays aligned with its lyric in the rendered HTML.
 - Emits an embedded `<style>` block with the band's typography preferences and slide theme (see `_css_template` for the exact rule set). All slides use a warm paper backdrop with soft indigo and amber light washes, a slim brand bar at the top, and a quiet sound-ring motif in the bottom-right corner.
 
@@ -145,7 +173,7 @@ All my life    You have been faithful
 
 ## Slide Overflow Estimation
 
-Overflow warnings come from `src/utils/song_validator.py:estimate_slide_overflow(song, style)` rather than from a Python-side PowerPoint layout picker. The estimator counts chord + lyric lines per section in the chosen style (`practice`, `performance`, `simple`) and flags any section whose line count exceeds the configured per-slide cap.
+Overflow warnings come from `src/utils/song_validator.py:estimate_slide_overflow(song, style)` rather than from a Python-side PowerPoint layout picker. The estimator counts lyric lines per section in the chosen style (`musician`, `audience`) and flags any section whose line count exceeds the configured per-slide cap.
 
 - Each section is treated as a contiguous block (not interleaved) so narrative flow is preserved across slides.
 - The estimator surfaces a `suggestion` string per overflow (e.g. split verse, reduce repeats, switch style) that the editor UI displays next to the offending section.

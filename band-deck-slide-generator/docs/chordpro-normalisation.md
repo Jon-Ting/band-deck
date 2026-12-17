@@ -21,6 +21,7 @@ normalised_chordpro:
 - Preserve all user-supplied chords exactly unless asked to transpose.
 - Do not add missing lyrics or chords.
 - Convert inline chords to `[Chord]lyric` format.
+- Preserve scripture styling written as `{{scripture text}}`. Do not strip the double curly brackets or convert them to chords. For example, `[G]For {{God}} so loved` renders the words inside the double brackets with scripture styling.
 - **Use plain ASCII chord grammar (described below), not Unicode superscripts.** The shared grammar in `src/utils/chord_parser.py` recognises everything from `G` and `Bm` through `Bm7b5`, `G7b9`, `G7b9#11`, and `G7b9#11b13`. Unicode-typed chord text from older sources is normalised transparently on load.
 - Store instrumental progressions as bars when possible.
 - Split sections by musical function: intro, verse, pre-chorus, chorus, bridge, tag, ending.
@@ -94,6 +95,7 @@ Use the unified ASCII chord grammar owned by `src/utils/chord_parser.py`. The ap
  sus[24]? | add[0-9]+)?
 ([b#]?[0-9]+)*                  Extensions and alterations
                                   (one or more ``[b#]?``+digits tokens).
+(sus[24]? | add[0-9]+)?         Optional trailing suspension or added tone.
 (/[A-G][b#]?)?                   Optional slash bass.
 ```
 
@@ -103,6 +105,7 @@ Examples (all valid under the grammar):
 G        Bm       D/F#     Cmaj7    Asus4
 Cadd9    Bm7b5    G7b9     G7#9b13  G7b9#11
 F#m7b5   Ebsus4   Gadd9    C7/Bb    G7b9#11b13
+G7sus4   G9sus4   G7add9   Gsus4add9
 ```
 
 ### How alterations parse
@@ -131,7 +134,7 @@ ASCII to keep YAML diffs readable.
 ### Repetition ordinals
 
 Cues and practice notes should use plain ASCII ordinals
-(`1st time soft, 2nd time full`) \u2014 the older `1\u02e2\u1d57 time` superscript form
+(`1st time soft, 2nd time full`) — the older `1ˢᵗ time` superscript form
 is no longer recommended because it complicates search and grep.
 
 If a chord is unusual but plausible, keep it and flag it for review. If transposition is requested, record source key, target key, and method in `normalised_chordpro.transposition`.

@@ -17,10 +17,12 @@ Grammar (case-sensitive, ASCII; legacy Unicode is normalised first):
      dim|aug|
      sus[24]?|add[0-9]+)?
     ([b#]?[0-9]+)*                Extensions and alterations (e.g. 7, b9, #11).
+    (sus[24]?|add[0-9]+)?          Optional trailing suspension or added tone
+                                  (e.g. G7sus4, G9sus4, G7add9).
     (/[A-G][b#]?)?                 Optional bass (slash chord).
 
 Examples: ``G``, ``Bm``, ``D/F#``, ``Cmaj7``, ``Asus4``, ``Cadd9``, ``G7``,
-``Bm7b5``, ``G7b9``, ``G7b9#11``, ``G7b9#11b13``.
+``Bm7b5``, ``G7b9``, ``G7b9#11``, ``G7b9#11b13``, ``G7sus4``, ``G7add9``.
 """
 
 from __future__ import annotations
@@ -137,8 +139,11 @@ _CHORD_GRAMMAR_BODY = (
     r"[b#]?"                                          # accidental
     r"(?:madd[0-9]+|m(?:aj|in)?|dim|aug|sus[24]?|add[0-9]+)?"  # quality (optional)
     r"(?:[b#]?[0-9]+)*"                               # extensions + alterations
+    r"(?:sus[24]?|add[0-9]+)?"                         # trailing suspension / add
     r"(?:/[A-G][b#]?)?"                               # optional bass
 )
+
+_TRAILING_QUALITY_RE = re.compile(r"(?:sus[24]?|add[0-9]+)")
 
 CHORD_GRAMMAR_RE = re.compile(r"^" + _CHORD_GRAMMAR_BODY + r"$")
 CHORD_TOKEN_RE = re.compile(_CHORD_GRAMMAR_BODY)
@@ -182,6 +187,7 @@ class ChordNode:
     quality: str = ""
     extensions: Tuple[ExtensionToken, ...] = field(default_factory=tuple)
     bass: Optional[Tuple[str, str]] = None  # (root_letter, accidental)
+    suffix: str = ""  # trailing suspension / added tone (e.g. sus4, add9)
 
     @property
     def root_with_accidental(self) -> str:
@@ -266,6 +272,8 @@ def parse_chord(chord: str) -> Optional[ChordNode]:
 
     extensions: list[ExtensionToken] = []
     while idx < length and normalised[idx] != "/":
+        if _TRAILING_QUALITY_RE.match(normalised, idx):
+            break
         sign = ""
         if normalised[idx] in "b#":
             sign = normalised[idx]
@@ -276,6 +284,12 @@ def parse_chord(chord: str) -> Optional[ChordNode]:
         while idx < length and normalised[idx: idx + 1].isdigit():
             idx += 1
         extensions.append(ExtensionToken(sign=sign, degree=int(normalised[start:idx])))
+
+    suffix = ""
+    suffix_match = _TRAILING_QUALITY_RE.match(normalised, idx)
+    if suffix_match is not None:
+        suffix = suffix_match.group(0)
+        idx = suffix_match.end()
 
     bass: Optional[Tuple[str, str]] = None
     if idx < length and normalised[idx] == "/":
@@ -299,6 +313,7 @@ def parse_chord(chord: str) -> Optional[ChordNode]:
         quality=quality,
         extensions=tuple(extensions),
         bass=bass,
+        suffix=suffix,
     )
 
 
@@ -311,6 +326,7 @@ def serialize_chord(node: ChordNode) -> str:
     parts: list[str] = [node.root, node.accidental, node.quality]
     for ext in node.extensions:
         parts.append(f"{ext.sign}{ext.degree}")
+    parts.append(node.suffix)
     if node.bass is not None:
         parts.append(f"/{node.bass[0]}{node.bass[1]}")
     return "".join(parts)
@@ -350,6 +366,21 @@ def _accidental_glyph(accidental: str) -> str:
     return _ACCIDENTAL_GLYPHS.get(accidental, accidental)
 
 
+def _split_quality_for_render(quality: str) -> Tuple[str, str]:
+    """Split a parsed quality into baseline and superscript parts.
+
+    Core chord-quality letters stay on the baseline (``m``, ``min``,
+    ``maj``, ``dim``, ``aug``). Suspensions and added-tone suffixes are
+    raised (``sus``, ``sus2``, ``sus4``, ``add9``). Composite ``madd9``
+    keeps the minor ``m`` on the baseline and raises ``add9``.
+    """
+    if quality.startswith("madd"):
+        return "m", quality[1:]
+    if quality in {"m", "min", "maj", "dim", "aug"}:
+        return quality, ""
+    return "", quality
+
+
 def format_chord_inner(chord: str) -> str:
     """Return prettified HTML content (no outer wrapper) for one chord symbol.
 
@@ -358,7 +389,11 @@ def format_chord_inner(chord: str) -> str:
 
     * Root letter ``G`` -> ``G``
     * Accidental -> ``\u266f`` / ``\u266d`` music typography
-    * Quality -> plain (``m``, ``sus4``, ``add9``, ``maj``, ``dim``)
+    * Core quality letters (``m``, ``min``, ``maj``, ``dim``, ``aug``) stay
+      on the baseline, matching standard chord notation (``Bm``,
+      ``Cmaj7``). Suspensions and added-tone suffixes (``sus``, ``sus2``,
+      ``sus4``, ``add9``) are wrapped in ``<sup>... </sup>``. A composite
+      ``madd9`` keeps the ``m`` on the baseline and superscripts ``add9``.
     * Each extension wrapped in ``<sup>... </sup>`` so CSS can shrink +
       raise it; ``b9`` becomes ``<sup>\u266d9</sup>``.
     * Slash bass wrapped in ``<span class="bass">...</span>`` so it can be
@@ -386,10 +421,18 @@ def format_chord_inner(chord: str) -> str:
     if node.accidental:
         parts.append(html.escape(_accidental_glyph(node.accidental)))
     if node.quality:
-        parts.append(html.escape(node.quality))
+        baseline_quality, suffix_quality = _split_quality_for_render(
+            node.quality
+        )
+        if baseline_quality:
+            parts.append(html.escape(baseline_quality))
+        if suffix_quality:
+            parts.append(f"<sup>{html.escape(suffix_quality)}</sup>")
     for ext in node.extensions:
         sign = _accidental_glyph(ext.sign)
         parts.append(f"<sup>{html.escape(sign)}{ext.degree}</sup>")
+    if node.suffix:
+        parts.append(f"<sup>{html.escape(node.suffix)}</sup>")
     if node.bass is not None:
         bass_letter, bass_acc = node.bass
         parts.append(
@@ -481,6 +524,7 @@ def transpose_chord_string(
             quality=node.quality,
             extensions=node.extensions,
             bass=new_bass,
+            suffix=node.suffix,
         )
     )
 

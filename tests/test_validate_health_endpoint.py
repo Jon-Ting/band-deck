@@ -49,13 +49,13 @@ class TestValidateEndpoint:
 
         response = client.post(
             "/api/validate",
-            json={"song": _complete_song_payload(), "style": "practice"},
+            json={"song": _complete_song_payload(), "style": "musician"},
         )
 
         assert response.status_code == 200
         payload = response.get_json()
         assert payload is not None
-        assert payload["style"] == "practice"
+        assert payload["style"] == "musician"
         assert isinstance(payload["errors"], list)
         assert isinstance(payload["warnings"], list)
         assert isinstance(payload["overflow"], list)
@@ -117,7 +117,7 @@ class TestValidateEndpoint:
     def test_validate_reports_overflow_warning_for_long_section(self):
         client = make_client().test_client()
         payload = _complete_song_payload()
-        # 18 lines overflows the practice cap of 12.
+        # 18 lines overflows the musician cap of 12.
         payload["sections"]["Verse 1"]["lines"] = [
             {"text": f"Line {idx}", "chords": [{"chord": "G", "position": 0}]}
             for idx in range(18)
@@ -125,7 +125,7 @@ class TestValidateEndpoint:
 
         response = client.post(
             "/api/validate",
-            json={"song": payload, "style": "practice"},
+            json={"song": payload, "style": "musician"},
         )
 
         assert response.status_code == 200
@@ -147,7 +147,7 @@ class TestValidateEndpoint:
     def test_validate_rejects_missing_song_payload(self):
         response = make_client().test_client().post(
             "/api/validate",
-            json={"style": "practice"},
+            json={"style": "musician"},
         )
 
         assert response.status_code == 400

@@ -192,7 +192,7 @@ Each agent has one goal, a short list of allowed skills, and an exit condition. 
 
 ## 7. G1 flow with fallback example
 
-Goal: *"Make a practice deck for Amazing Grace in G."*
+Goal: *"Make a musician deck for Amazing Grace in G."*
 
 | Step | Skill | AI path | Fallback |
 |---|---|---|---|

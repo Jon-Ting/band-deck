@@ -53,9 +53,9 @@ def test_offline_eval_fixtures_are_fixed_and_valid():
     fixtures = load_eval_fixtures()
 
     assert [fixture["id"] for fixture in fixtures] == [
-        "g1-amazing-grace-practice",
+        "g1-amazing-grace-musician",
         "g1-amazing-grace-transposed",
-        "g1-holy-holy-holy-simple",
+        "g1-holy-holy-holy-audience",
         "g1-long-verse-overflow",
         "g1-missing-song",
         "g2-long-verse-style-fix",
@@ -103,14 +103,14 @@ def test_offline_eval_default_run_measures_metrics(tmp_path):
     rows = {row["fixture_id"]: row for row in summary["rows"]}
     assert all(row["matched"] for row in summary["rows"])
     assert rows["g1-amazing-grace-transposed"]["key_matches"] is True
-    assert rows["g1-holy-holy-holy-simple"]["key_matches"] is True
+    assert rows["g1-holy-holy-holy-audience"]["key_matches"] is True
     assert rows["g1-long-verse-overflow"]["edit_count"] >= 1
     assert rows["g1-missing-song"]["found"] is False
     assert rows["g1-missing-song"]["matched"] is True
     assert rows["g1-missing-song"]["status"] == "failed"
-    assert rows["g1-amazing-grace-practice"]["status"] == "awaiting_approval"
-    assert rows["g1-amazing-grace-practice"]["fallback_steps"] == 0
-    assert rows["g1-amazing-grace-practice"]["llm_calls"] == 0
+    assert rows["g1-amazing-grace-musician"]["status"] == "awaiting_approval"
+    assert rows["g1-amazing-grace-musician"]["fallback_steps"] == 0
+    assert rows["g1-amazing-grace-musician"]["llm_calls"] == 0
 
     assert summary["mode"] == "off"
     assert summary["requested_mode"] == "off"
@@ -123,8 +123,8 @@ def test_offline_eval_default_run_measures_metrics(tmp_path):
     ):
         assert rows[fixture_id]["mode"] == "assist"
         assert rows[fixture_id]["scripted"] is True
-    assert rows["g1-amazing-grace-practice"]["mode"] == "off"
-    assert rows["g1-amazing-grace-practice"]["scripted"] is False
+    assert rows["g1-amazing-grace-musician"]["mode"] == "off"
+    assert rows["g1-amazing-grace-musician"]["scripted"] is False
 
     assert len(list(runs_dir.glob("*.json"))) == 14
     report = format_report(summary)
@@ -152,11 +152,11 @@ def test_offline_eval_with_fake_ai_assist_reports_cost(tmp_path):
     assert "metadata-source" in provider.calls
     assert "deck-validate" in provider.calls
     rows = {row["fixture_id"]: row for row in summary["rows"]}
-    assert rows["g1-amazing-grace-practice"]["fallback_steps"] == 0
+    assert rows["g1-amazing-grace-musician"]["fallback_steps"] == 0
     assert summary["effective_modes"] == {"assist": 14}
     assert summary["scripted_fixture_count"] == 3
-    assert rows["g1-amazing-grace-practice"]["mode"] == "assist"
-    assert rows["g1-amazing-grace-practice"]["scripted"] is False
+    assert rows["g1-amazing-grace-musician"]["mode"] == "assist"
+    assert rows["g1-amazing-grace-musician"]["scripted"] is False
 
 
 def test_offline_eval_reports_fallback_when_provider_fails(tmp_path):
@@ -171,7 +171,7 @@ def test_offline_eval_reports_fallback_when_provider_fails(tmp_path):
     assert summary["fallback_rate"] > 0.0
     assert summary["run_fallback_rate"] > 0.0
     rows = {row["fixture_id"]: row for row in summary["rows"]}
-    assert "AI request parsing failed" in rows["g1-amazing-grace-practice"][
+    assert "AI request parsing failed" in rows["g1-amazing-grace-musician"][
         "fallback_reason"
     ]
     assert summary["llm_calls"] > 0

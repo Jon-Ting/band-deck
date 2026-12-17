@@ -83,7 +83,7 @@ def test_workflow_round_trip_yaml_preview_regenerate(monkeypatch):
     # 2. Generate a preview from the structured YAML produced in step 1
     preview_response = client.post(
         "/api/preview",
-        json={"song": song, "style": "practice"},
+        json={"song": song, "style": "musician"},
     )
     assert preview_response.status_code == 200
     preview = preview_response.get_json()
@@ -93,7 +93,7 @@ def test_workflow_round_trip_yaml_preview_regenerate(monkeypatch):
     # 3. Regenerate the preview from the same YAML and confirm stable output
     regen_response = client.post(
         "/api/regenerate",
-        json={"song": song, "style": "practice"},
+        json={"song": song, "style": "musician"},
     )
     assert regen_response.status_code == 200
     regen = regen_response.get_json()
@@ -114,7 +114,7 @@ def test_edit_chord_then_regenerate_reflects_change(monkeypatch):
 
     # Original regenerate uses the C major chord on the first line
     initial = client.post(
-        "/api/regenerate", json={"song": base_payload, "style": "practice"}
+        "/api/regenerate", json={"song": base_payload, "style": "musician"}
     ).get_json()
     assert '<span class="chord">G       C          G</span>' in initial["marp_markdown"]
     assert initial["slide_count"] == 2  # title + Verse 1
@@ -133,7 +133,7 @@ def test_edit_chord_then_regenerate_reflects_change(monkeypatch):
         },
     }
     updated = client.post(
-        "/api/regenerate", json={"song": edited, "style": "practice"}
+        "/api/regenerate", json={"song": edited, "style": "musician"}
     ).get_json()
 
     # The C→D edit must remove the C chord row and add D at the expected column.
@@ -155,12 +155,12 @@ def test_preview_omits_song_map_and_ignores_legacy_option(monkeypatch):
 
     legacy = client.post(
         "/api/preview",
-        json={"song": song, "style": "practice", "options": {"show_song_map": True}},
+        json={"song": song, "style": "musician", "options": {"show_song_map": True}},
     ).get_json()
 
     plain = client.post(
         "/api/preview",
-        json={"song": song, "style": "practice"},
+        json={"song": song, "style": "musician"},
     ).get_json()
 
     assert "Song map:" not in legacy["marp_markdown"]
@@ -180,10 +180,10 @@ def test_warnings_are_consistent_across_preview_and_regenerate(monkeypatch):
     expected_warning = ["Arrangement references missing section: Bridge"]
 
     preview = client.post(
-        "/api/preview", json={"song": song, "style": "practice"}
+        "/api/preview", json={"song": song, "style": "musician"}
     ).get_json()
     regen = client.post(
-        "/api/regenerate", json={"song": song, "style": "practice"}
+        "/api/regenerate", json={"song": song, "style": "musician"}
     ).get_json()
 
     # Warnings propagate to both endpoints because both surface _preview_warnings
@@ -206,7 +206,7 @@ def test_song_editor_payload_shape_renders_full_preview(monkeypatch):
         "/api/regenerate",
         json={
             "song": _song_with_single_section(),
-            "style": "practice",
+            "style": "musician",
             "options": {
                 "show_metadata": True,
                 "show_practice_notes": True,

@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass
 
 from src.utils.chord_parser import CHORD_GRAMMAR_RE, is_valid_chord
+from src.utils.marp_generator import normalize_style
 from src.utils.slide_layout import practice_notes_for_slide, split_section_lines
 from src.utils.yaml_models import SongYAML
 
@@ -268,29 +269,30 @@ def estimate_slide_overflow(song: SongYAML, style: str) -> list[OverflowWarning]
     """Estimate if any slides will overflow based on content length.
 
     Different styles have different capacity:
-    - practice: ~12 lines (includes metadata and navigation strip)
-    - performance: ~16 lines (minimal metadata)
-    - simple: ~18 lines (no extras)
+    - musician: ~12 lines (includes metadata and navigation strip)
+    - audience: ~18 lines (lyrics only, no chords or notes)
 
     Args:
         song: The SongYAML to check
-        style: The slide style ("practice", "performance", or "simple")
+        style: The slide style ("musician" or "audience")
 
     Returns:
         List of OverflowWarning for sections that may overflow
     """
     warnings: list[OverflowWarning] = []
+    normalized_style = normalize_style(style)
 
     # Define max lines per style
     max_lines_by_style = {
-        "practice": 12,
-        "performance": 16,
-        "simple": 18,
+        "musician": 12,
+        "audience": 18,
     }
 
-    max_lines = max_lines_by_style.get(style, 12)
+    max_lines = max_lines_by_style.get(normalized_style, 12)
 
-    logger.debug(f"Estimating overflow for style '{style}' (max {max_lines} lines)")
+    logger.debug(
+        f"Estimating overflow for style '{normalized_style}' (max {max_lines} lines)"
+    )
 
     occurrence_totals: dict[str, int] = {}
     for section_name in song.arrangement:
@@ -313,20 +315,28 @@ def estimate_slide_overflow(song: SongYAML, style: str) -> list[OverflowWarning]
         part_total = len(parts)
 
         for part_number, part_lines in enumerate(parts, start=1):
-            line_count = len(part_lines)
+            if normalized_style == "audience":
+                lyric_lines = [
+                    line for line in part_lines if (line.text or "").strip()
+                ]
+                if not lyric_lines:
+                    continue
+                line_count = len(lyric_lines)
+            else:
+                line_count = len(part_lines)
 
-            # Add extra lines for section notes and slide notes if present.
-            if section.notes:
-                line_count += len(section.notes)
-            line_count += len(
-                practice_notes_for_slide(
-                    song.practice_notes,
-                    section.name,
-                    part_number,
-                    occurrence_number,
-                    occurrence_total,
+                # Add extra lines for section notes and slide notes if present.
+                if section.notes:
+                    line_count += len(section.notes)
+                line_count += len(
+                    practice_notes_for_slide(
+                        song.practice_notes,
+                        section.name,
+                        part_number,
+                        occurrence_number,
+                        occurrence_total,
+                    )
                 )
-            )
 
             if line_count > max_lines:
                 warning_name = section_name

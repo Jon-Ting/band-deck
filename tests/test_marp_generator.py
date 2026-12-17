@@ -4,8 +4,8 @@ import re
 
 import pytest
 
-from src.utils.chordpro_parser import ChordPosition, ChordProLine
-from src.utils.marp_generator import MarpOptions, generate_marp
+from src.utils.chordpro_parser import ChordPosition, ChordProLine, ScriptureSpan
+from src.utils.marp_generator import MarpOptions, STYLE_PRESETS, generate_marp
 from src.utils.yaml_models import SongSection, SongYAML
 
 
@@ -68,7 +68,8 @@ def test_generate_marp_includes_frontmatter_css_and_title_slide_metadata():
     assert "Example Writer, Second Writer" in result
     assert "License: 1234567" in result
     assert "Copyright 2026 Example Publisher" in result
-    assert "Key: D" in result
+    assert "Display Key: D" in result
+    assert "Target Key: D" in result
     assert "BPM: 74" in result
     assert "Time: 6/8" in result
     assert "Capo: 2" in result
@@ -157,14 +158,15 @@ class TestTitleSlideStructure:
         result = generate_marp(song, options=options)
 
         assert '<div class="meta">' not in result
-        assert "Key: D" not in result
+        assert "Target Key: D" not in result
 
     def test_title_slide_shows_metadata_by_default(self):
         song = make_song()
         result = generate_marp(song)
 
         assert '<div class="meta">' in result
-        assert "Key: D" in result
+        assert "Display Key: D" in result
+        assert "Target Key: D" in result
         assert "BPM: 74" in result
         assert "Time: 6/8" in result
         assert "Capo: 2" in result
@@ -247,7 +249,8 @@ class TestSectionSlideStructure:
         result = generate_marp(song)
 
         assert '<div class="meta">' in result
-        assert "Key: D" in result
+        assert "Display Key: D" in result
+        assert "Target Key: D" in result
 
     def test_section_slide_hides_metadata_when_disabled(self):
         song = make_song()
@@ -393,13 +396,229 @@ class TestSectionSlideStructure:
         assert "C<" not in result
         assert "C&lt;" in result
 
-    @pytest.mark.parametrize("style", ["practice", "performance", "simple"])
+    @pytest.mark.parametrize("style", ["musician", "audience"])
     def test_generate_marp_accepts_all_styles(self, style):
         song = make_song()
         result = generate_marp(song, style=style)
 
         assert "# Example Song" in result
-        assert "## Verse 1" in result
+        if style == "musician":
+            assert "## Verse 1" in result
+        else:
+            assert "## Verse 1" not in result
+
+
+def _content_after_css(result: str) -> str:
+    return result.split("</style>", 1)[1].strip()
+
+
+def _slides_after_css(result: str) -> list[str]:
+    return _content_after_css(result).split("\n\n---\n\n")
+
+
+class TestAudienceStyle:
+    """Unit tests for the audience style: large lyrics only."""
+
+    def test_style_presets_define_two_styles(self):
+        assert tuple(STYLE_PRESETS) == ("musician", "audience")
+
+    def test_audience_title_slide_shows_only_title_and_authors(self):
+        result = generate_marp(make_song(), style="audience")
+        title_slide = _slides_after_css(result)[0]
+
+        assert "# Example Song" in title_slide
+        assert "**Authors:** Example Writer, Second Writer" in title_slide
+        assert "brand-lockup" not in title_slide
+        assert 'class="meta"' not in title_slide
+        assert "License:" not in title_slide
+        assert "Copyright" not in title_slide
+        assert "Watch the push into the chorus" not in title_slide
+
+    def test_audience_section_slides_show_lyrics_only_with_credits(self):
+        result = generate_marp(make_song(), style="audience")
+        content = _content_after_css(result)
+
+        assert "## Verse 1" not in content
+        assert "## Chorus" not in content
+        assert "chord-row" not in content
+        assert 'class="chord"' not in content
+        assert "navigation-strip" not in content
+        assert "slide-sidebar" not in content
+        assert "cue-box" not in content
+        assert "Display Key" not in content
+        assert "Keep the first pass restrained" not in content
+        assert "Watch the push into the chorus" not in content
+        assert (
+            '<div class="line line--lyrics">'
+            '<div class="lyric-row"><span class="lyric">Placeholder lyric line</span></div>'
+            "</div>"
+        ) in content
+        assert (
+            '<div class="lyric-row"><span class="lyric">Lift the placeholder hook</span></div>'
+            in content
+        )
+        assert "Copyright 2026 Example Publisher" in content
+        assert "License: 1234567" in content
+
+    def test_audience_short_lyrics_start_at_60px(self):
+        result = generate_marp(make_song(), style="audience")
+        css = result.split("</style>", 1)[0]
+        empty_options = generate_marp(
+            make_song(),
+            style="audience",
+            options=MarpOptions(),
+        ).split("</style>", 1)[0]
+
+        assert "font_size" not in STYLE_PRESETS["audience"]
+        assert re.search(r"\.audience-stage\s*\{[^}]*font-size:\s*60px", css)
+        assert re.search(r"\.line\s*\{[^}]*font-size:\s*60px", css)
+        assert re.search(
+            r"\.audience-stage\s*\{[^}]*font-size:\s*60px", empty_options
+        )
+
+    def test_audience_guesses_font_size_from_longest_lyric(self):
+        song = make_song()
+        song.sections["Verse 1"].lines = [
+            ChordProLine(
+                text="This is a much longer lyric line that should fit on one line",
+                chords=[ChordPosition(chord="D", position=0)],
+            )
+        ]
+        result = generate_marp(song, style="audience")
+        css = result.split("</style>", 1)[0]
+        match = re.search(
+            r"\.audience-stage\s*\{[^}]*font-size:\s*(\d+)px", css
+        )
+        assert match is not None
+        guessed_size = int(match.group(1))
+        assert 16 <= guessed_size < 60
+
+        explicit = generate_marp(
+            song,
+            style="audience",
+            options=MarpOptions(font_size="60px"),
+        )
+        assert re.search(
+            r"\.audience-stage\s*\{[^}]*font-size:\s*60px",
+            explicit.split("</style>", 1)[0],
+        )
+
+    def test_audience_guess_uses_glyph_widths_and_aspect_ratio(self):
+        normal = make_song()
+        normal.sections["Verse 1"].lines = [
+            ChordProLine(
+                text="This is a much longer lyric line that should fit on one line",
+                chords=[],
+            )
+        ]
+        wide = make_song()
+        wide.sections["Verse 1"].lines = [
+            ChordProLine(text="W" * 30, chords=[])
+        ]
+
+        def stage_font(song, aspect_ratio="16:9"):
+            result = generate_marp(
+                song,
+                style="audience",
+                options=MarpOptions(aspect_ratio=aspect_ratio),
+            )
+            match = re.search(
+                r"\.audience-stage\s*\{[^}]*font-size:\s*(\d+)px",
+                result.split("</style>", 1)[0],
+            )
+            assert match is not None
+            return int(match.group(1))
+
+        normal_size = stage_font(normal)
+        wide_size = stage_font(wide)
+        narrow_size = stage_font(normal, "4:3")
+        assert normal_size == 46
+        assert wide_size == 40
+        assert narrow_size == 34
+
+        with_unused = make_song()
+        with_unused.sections["Unused"] = SongSection(
+            name="Unused",
+            type="verse",
+            lines=[ChordProLine(text="W" * 80, chords=[])],
+        )
+        assert stage_font(with_unused) == 60
+
+        title_only = make_song()
+        title_only.arrangement = []
+        title_only.sections["Unused"] = SongSection(
+            name="Unused",
+            type="verse",
+            lines=[ChordProLine(text="W" * 80, chords=[])],
+        )
+        assert stage_font(title_only) == 60
+
+    def test_audience_respects_custom_font_size(self):
+        for size in ("16px", "22px", "28px", "44px", "60px"):
+            options = MarpOptions(font_size=size)
+            result = generate_marp(make_song(), style="audience", options=options)
+            css = result.split("</style>", 1)[0]
+
+            assert re.search(
+                rf"\.audience-stage\s*\{{[^}}]*font-size:\s*{size}", css
+            )
+            assert re.search(rf"\.line\s*\{{[^}}]*font-size:\s*{size}", css)
+
+    def test_audience_centers_every_slide_with_chosen_font_size(self):
+        result = generate_marp(
+            make_song(),
+            style="audience",
+            options=MarpOptions(font_size="44px"),
+        )
+        css = result.split("</style>", 1)[0]
+
+        stage_rule = re.search(r"\.audience-stage\s*\{([^}]*)\}", css)
+        assert stage_rule is not None
+        assert "position: absolute" in stage_rule.group(1)
+        assert "align-items: center" in stage_rule.group(1)
+        assert "justify-content: center" in stage_rule.group(1)
+        assert "text-align: center" in stage_rule.group(1)
+        assert "font-size: 44px" in stage_rule.group(1)
+        footer_rule = re.search(
+            r"\.slide-footer\s*\{([^}]*)\}", css.split(".audience-stage", 1)[1]
+        )
+        assert footer_rule is not None
+        assert "left: 50%" in footer_rule.group(1)
+        assert "text-align: center" in footer_rule.group(1)
+        assert re.search(
+            r"\.audience-stage--title h1\s*\{[^}]*font-size:\s*2em", css
+        )
+
+        slides = _slides_after_css(result)
+        assert slides[0].startswith(
+            '<div class="audience-stage audience-stage--title"'
+        )
+        assert 'style="' not in _content_after_css(result)
+        assert "audience-lyrics-" not in _content_after_css(result)
+        for slide in slides[1:]:
+            assert slide.startswith(
+                '<div class="audience-stage audience-stage--lyrics"'
+            )
+
+    def test_audience_disables_pagination(self):
+        audience = generate_marp(make_song(), style="audience")
+        musician = generate_marp(make_song(), style="musician")
+
+        assert "paginate: false" in audience
+        assert "paginate: true" in musician
+
+    def test_audience_skips_chord_only_lines(self):
+        song = make_song()
+        song.sections["Verse 1"].lines = [
+            ChordProLine(text="", chords=[ChordPosition("D", 0)]),
+            ChordProLine(text="", chords=[]),
+            ChordProLine(text="Sung line", chords=[ChordPosition("D", 0)]),
+        ]
+        result = generate_marp(song, style="audience")
+        content = _content_after_css(result)
+
+        assert "Sung line" in content
+        assert content.count('class="line line--lyrics"') == 3
 
 
 class TestCssInclusion:
@@ -499,3 +718,65 @@ class TestCssInclusion:
         ]
         assert "body" in css_block
         assert "#ffffff" in css_block.lower() or "white" in css_block.lower()
+
+
+def test_generate_marp_renders_scripture_span_and_keeps_chord_alignment():
+    song = make_song()
+    song.sections["Verse 1"].lines = [
+        ChordProLine(
+            text="For God so loved",
+            chords=[ChordPosition("D", 0), ChordPosition("G", 11)],
+            scriptures=[ScriptureSpan(4, 7)],
+        )
+    ]
+
+    result = generate_marp(song)
+
+    assert ".scripture" in result
+    assert (
+        '<div class="lyric-row"><span class="lyric">For '
+        '<span class="scripture">God</span> so loved</span></div>'
+    ) in result
+    assert (
+        f'<div class="chord-row"><span class="chord">D{" " * 10}G</span></div>'
+        in result
+    )
+
+
+def test_generate_marp_escapes_scripture_markup_content():
+    song = make_song()
+    song.sections["Verse 1"].lines = [
+        ChordProLine(
+            text="A <b>God</b> & love",
+            chords=[],
+            scriptures=[ScriptureSpan(2, 12)],
+        )
+    ]
+
+    result = generate_marp(song)
+
+    assert "<b>" not in result
+    assert (
+        '<span class="scripture">&lt;b&gt;God&lt;/b&gt;</span> &amp; love'
+        in result
+    )
+
+
+def test_audience_style_renders_scripture_span():
+    song = make_song()
+    song.sections["Verse 1"].lines = [
+        ChordProLine(
+            text="For God so loved",
+            chords=[],
+            scriptures=[ScriptureSpan(4, 7)],
+        )
+    ]
+
+    result = generate_marp(song, style="audience")
+    content = result.split("</style>", 1)[1]
+
+    assert (
+        '<div class="line line--lyrics"><div class="lyric-row">'
+        '<span class="lyric">For <span class="scripture">God</span> so loved'
+        "</span></div></div>"
+    ) in content

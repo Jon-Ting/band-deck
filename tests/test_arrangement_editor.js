@@ -640,3 +640,72 @@ test('changing note target moves the note and removing clears it', () => {
   assert.equal(editor.songData.practice_notes['Verse 1'], undefined);
   assert.deepEqual(editor.songData.practice_notes.Chorus, ['Hold the chord']);
 });
+
+test('style changes reset the default font size for the new style', () => {
+  const { editor } = makeEditor();
+  editor.setSongData(makeSong());
+  assert.equal(editor.style, 'musician');
+  assert.equal(editor.options.font_size, 28);
+
+  const audienceSong = makeSong();
+  audienceSong.style = 'audience';
+  editor.setSongData(audienceSong);
+  assert.equal(editor.style, 'audience');
+  assert.equal(editor.options.font_size, 60);
+
+  editor.setDisplayOptions({ font_size: 44 });
+  editor.setSongData(audienceSong);
+  assert.equal(editor.options.font_size, 44);
+});
+
+test('style changes guess font size from the longest lyric line', () => {
+  const { editor } = makeEditor();
+  const song = makeSong();
+  song.style = 'audience';
+  song.sections['Verse 1'].lines = [
+    {
+      text: 'This is a much longer lyric line that should fit on one line',
+      chords: [],
+    },
+  ];
+  editor.setSongData(song);
+  assert.equal(editor.style, 'audience');
+  assert.equal(editor.options.font_size, 46);
+});
+
+test('audience arrangement keeps explicit preview font size on first load', () => {
+  const { editor } = makeEditor({
+    style: 'audience',
+    previewOptions: { font_size: 22 },
+  });
+  const song = makeSong();
+  song.style = 'audience';
+  editor.setSongData(song);
+  assert.equal(editor.options.font_size, 22);
+});
+
+test('audience arrangement keeps explicit preview font size when first song switches style', () => {
+  const { editor } = makeEditor({
+    previewOptions: { font_size: 22 },
+  });
+  const song = makeSong();
+  song.style = 'audience';
+  editor.setSongData(song);
+  assert.equal(editor.options.font_size, 22);
+});
+
+test('audience arrangement guesses with the configured aspect ratio', () => {
+  const { editor } = makeEditor({
+    previewOptions: { aspect_ratio: '4:3' },
+  });
+  const song = makeSong();
+  song.style = 'audience';
+  song.sections['Verse 1'].lines = [
+    {
+      text: 'This is a much longer lyric line that should fit on one line',
+      chords: [],
+    },
+  ];
+  editor.setSongData(song);
+  assert.equal(editor.options.font_size, 34);
+});

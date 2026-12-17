@@ -11,7 +11,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.utils.chordpro_parser import ChordPosition, ChordProLine, parse_chordpro
+from src.utils.chordpro_parser import (
+    ChordPosition,
+    ChordProLine,
+    parse_chordpro,
+    scripture_spans_from_payload,
+)
+from src.utils.marp_generator import normalize_style
 from src.utils.yaml_models import SongSection, SongYAML
 
 
@@ -85,7 +91,7 @@ def canonical_from_song(
     original_key = _canonical_key(song.original_key)
     target_key = _canonical_key(song.target_key)
     outputs = _normalized_outputs(request_data.get("outputs") or request_data.get("formats"))
-    style = str(request_data.get("style") or "practice")
+    style = normalize_style(request_data.get("style"))
     search_name = str(request_data.get("song") or request_data.get("search_name") or title)
     artist = request_data.get("artist") or (
         song.authors[0] if song.authors else None
@@ -125,6 +131,7 @@ def canonical_from_song(
     ):
         if value == "unknown":
             metadata_notes.append(f"The {label} is unknown and needs review.")
+
 
     metadata_block: dict[str, Any] = {
         "title": title,
@@ -465,7 +472,11 @@ def _line_from_canonical(line_payload: Any) -> ChordProLine:
             )
         elif isinstance(chord_payload, str) and chord_payload.strip():
             chords.append(ChordPosition(chord=chord_payload.strip(), position=0))
-    return ChordProLine(text=text, chords=chords)
+    return ChordProLine(
+        text=text,
+        chords=chords,
+        scriptures=scripture_spans_from_payload(line_payload.get("scriptures")),
+    )
 
 
 def _decoded_optional(value: Any) -> Any:

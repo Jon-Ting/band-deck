@@ -6,7 +6,12 @@ import sys
 import yaml
 from jsonschema import Draft202012Validator
 
-from src.utils.chordpro_parser import ChordPosition, ChordProLine, parse_chordpro
+from src.utils.chordpro_parser import (
+    ChordPosition,
+    ChordProLine,
+    ScriptureSpan,
+    parse_chordpro,
+)
 from src.utils.skill_adapter import canonical_from_song, song_from_canonical
 from src.utils.yaml_models import SongSection, SongYAML
 
@@ -97,7 +102,7 @@ def test_chordpro_line_to_chordpro_text_preserves_whitespace_and_round_trips():
 def test_canonical_from_song_matches_schema_and_skill_package_contract():
     canonical = canonical_from_song(
         _song_fixture(),
-        request={"song": "Amazing Grace", "key": "A", "style": "practice"},
+        request={"song": "Amazing Grace", "key": "A", "style": "musician"},
     )
 
     assert _schema_errors(canonical) == []
@@ -121,11 +126,27 @@ def test_canonical_from_song_matches_schema_and_skill_package_contract():
     assert "Amazing" in marp
 
 
+def test_canonical_round_trip_preserves_scripture_spans():
+    song = _song_fixture()
+    song.sections["Verse 1"].lines[0].scriptures = [ScriptureSpan(8, 13)]
+
+    canonical = canonical_from_song(song)
+    chordpro = canonical["normalised_chordpro"]["sections"]["Verse 1"]["lines"][0][
+        "chordpro"
+    ]
+    assert "{{grace}}" in chordpro
+
+    decoded = song_from_canonical(canonical)
+    assert decoded.sections["Verse 1"].lines[0].scriptures == [
+        ScriptureSpan(8, 13)
+    ]
+
+
 def test_song_from_canonical_round_trips_all_fields_and_whitespace():
     original = _song_fixture()
     canonical = canonical_from_song(
         original,
-        request={"song": "Amazing Grace", "key": "A", "style": "practice"},
+        request={"song": "Amazing Grace", "key": "A", "style": "musician"},
     )
 
     decoded = song_from_canonical(canonical)

@@ -18,7 +18,11 @@ import yaml
 
 import src.utils.slide_storage as storage_module
 from src.utils.brand import brand_lockup_html
-from src.utils.chordpro_parser import ChordPosition, ChordProLine
+from src.utils.chordpro_parser import (
+    ChordPosition,
+    ChordProLine,
+    scripture_spans_from_payload,
+)
 from src.utils.html_renderer import render_html
 from src.utils.marp_generator import (
     MarpOptions,
@@ -69,6 +73,9 @@ def _load_song_yaml(slide_id: str) -> SongYAML:
                     for chord_dict in (line_dict.get("chords") or [])
                     if isinstance(chord_dict, dict)
                 ],
+                scriptures=scripture_spans_from_payload(
+                    line_dict.get("scriptures")
+                ),
             )
             for line_dict in (section_payload.get("lines") or [])
             if isinstance(line_dict, dict)
@@ -87,6 +94,7 @@ def _load_song_yaml(slide_id: str) -> SongYAML:
         license_number=raw.get("license_number") or raw.get("ccli_number"),
         copyright=raw.get("copyright"),
         original_key=str(raw.get("original_key") or "").strip() or "unknown",
+        display_key=str(raw.get("display_key") or raw.get("target_key") or "").strip() or "unknown",
         target_key=str(raw.get("target_key") or "").strip() or "unknown",
         bpm=raw.get("bpm"),
         time_signature=raw.get("time_signature"),
@@ -109,9 +117,9 @@ def _build_index_slide(entries: Iterable[tuple[int, str]]) -> str:
 def _generate_combined_marp(ordered_songs: list[SongYAML]) -> str:
     """Assemble a single Marp document covering the index and every song."""
     options = MarpOptions()
-    # Compiled decks use the practice style so musicians get the navigation
+    # Compiled decks use the musician style so musicians get the navigation
     # strip and practice notes. The index slide occupies the first slot.
-    style_preset = STYLE_PRESETS["practice"]
+    style_preset = STYLE_PRESETS["musician"]
     entries = [(position, song.title) for position, song in enumerate(ordered_songs)]
     slides: list[str] = [_build_index_slide(entries)]
 
@@ -124,7 +132,7 @@ def _generate_combined_marp(ordered_songs: list[SongYAML]) -> str:
         slides.append(title_slide)
         slides.extend(_generate_arrangement_slides(song, options, style_preset))
 
-    return _assemble_marp_document(slides, options, "practice")
+    return _assemble_marp_document(slides, options, "musician")
 
 
 def _resolve_output_path(output_path: str | None) -> str:

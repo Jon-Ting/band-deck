@@ -45,6 +45,10 @@
       "$ref": "#/$defs/musicalKey",
       "description": "The original key the song was written in"
     },
+    "display_key": {
+      "$ref": "#/$defs/musicalKey",
+      "description": "The key shown on the slides (requested key or guessed key)"
+    },
     "target_key": {
       "$ref": "#/$defs/musicalKey",
       "description": "The key to transpose the song to"
@@ -191,6 +195,33 @@
             "$ref": "#/$defs/chordPosition"
           },
           "description": "List of positioned chords"
+        },
+        "scriptures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/scriptureSpan"
+          },
+          "description": "Styled scripture text ranges in the visible lyric text (written as {{text}} in ChordPro input)"
+        }
+      }
+    },
+    "scriptureSpan": {
+      "type": "object",
+      "required": [
+        "start",
+        "end"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Start character index in the lyric text"
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "End character index (exclusive, after start) in the lyric text"
         }
       }
     },

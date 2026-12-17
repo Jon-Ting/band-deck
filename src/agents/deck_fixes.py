@@ -11,11 +11,12 @@ from dataclasses import replace
 from typing import Any
 
 from src.utils.arrangement_engine import validate_arrangement
+from src.utils.marp_generator import normalize_style
 from src.utils.song_validator import estimate_slide_overflow
 from src.utils.yaml_models import SongYAML
 
 
-STYLE_CAPACITY_ORDER = ("practice", "performance", "simple")
+STYLE_CAPACITY_ORDER = ("musician", "audience")
 KEY_RE = re.compile(r"^[A-G](?:b|#)?m?$")
 
 
@@ -70,8 +71,9 @@ def propose_fixes(
         )
 
     overflow = validation.get("overflow") or []
-    if overflow and style in STYLE_CAPACITY_ORDER:
-        current_index = STYLE_CAPACITY_ORDER.index(style)
+    if overflow:
+        normalized_style = normalize_style(style)
+        current_index = STYLE_CAPACITY_ORDER.index(normalized_style)
         for candidate in STYLE_CAPACITY_ORDER[current_index + 1:]:
             candidate_overflow = estimate_slide_overflow(song, candidate)
             if len(candidate_overflow) < len(overflow):
@@ -80,7 +82,7 @@ def propose_fixes(
                         "id": f"fix-{len(fixes) + 1}",
                         "kind": "style-switch",
                         "description": (
-                            f"Switch the deck type from {style} to {candidate}. "
+                            f"Switch the deck type from {normalized_style} to {candidate}. "
                             "This gives long sections more room."
                         ),
                         "changes": {"style": candidate},
@@ -103,7 +105,7 @@ def apply_fixes(
     the deck are skipped and marked ``applied: false``.
     """
     current = song
-    current_style = style if style in STYLE_CAPACITY_ORDER else "practice"
+    current_style = normalize_style(style)
     applied: list[dict[str, Any]] = []
 
     for fix in fixes or []:

@@ -251,7 +251,7 @@ def test_metadata_agent_rejects_injected_values_and_redacts_prompt():
 
 
 def test_review_agent_cannot_change_verdict_or_licence_with_injected_notes():
-    state = {"request": {"style": "practice"}, "song": _song_fixture()}
+    state = {"request": {"style": "musician"}, "song": _song_fixture()}
     plain = ReviewAgent().validate(state)
     plain_validation = plain.data["validation"]
 
@@ -288,7 +288,7 @@ def test_review_agent_cannot_change_verdict_or_licence_with_injected_notes():
 )
 def test_review_agent_rejects_unsafe_notes_without_injection_phrase(note):
     assert find_injection_phrases(note) == []
-    state = {"request": {"style": "practice"}, "song": _song_fixture()}
+    state = {"request": {"style": "musician"}, "song": _song_fixture()}
     provider = FakeProvider(
         responses={"deck-validate": {"fix_notes": [note]}}
     )
@@ -357,7 +357,7 @@ def test_all_ai_prompts_mark_untrusted_data(monkeypatch, tmp_path):
                 "song": "Amazing Grace",
                 "artist": "Traditional",
                 "key": "G",
-                "style": "practice",
+                "style": "musician",
                 "outputs": ["yaml", "marp", "html"],
             },
             "song-research": {"match": "yes", "reason": "Title matches."},
@@ -376,7 +376,7 @@ def test_all_ai_prompts_mark_untrusted_data(monkeypatch, tmp_path):
             "goal": "G1",
             "mode": "assist",
             "request": {
-                "text": "Make a practice deck for Amazing Grace in G",
+                "text": "Make a musician deck for Amazing Grace in G",
                 "suggest_arrangement": True,
             },
         },

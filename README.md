@@ -21,7 +21,7 @@ A Python Flask web application that creates musician-friendly slides with lyrics
 - 📊 **Adaptive slide layout** — Content is auto-distributed across 2–4 columns with font size that fits the slide
 - 👁️ **Live preview** — See how the slide will look before downloading
 - 🌐 **HTML/Marp workflow** — Generates standalone Marp-driven HTML decks; preview in-browser, edit live, regenerate on blur
-- 🎬 **Multiple slide styles** — Choose `practice`, `performance`, or `simple` style for each song
+- 🎬 **Multiple slide styles** — Choose `musician` (chords, notes, navigation) or `audience` (centered lyrics with a guessed starting font size that fits the longest lyric line) style for each song
 - 📝 **Song and arrangement editors** — Edit metadata, chords, and lyrics in the song editor. Edit arrangement order, repeats, and practice notes in the arrangement editor. The preview auto-updates after a 500 ms debounce
 - 🔔 **Checks panel** — Live errors, slide overflow, and licensing reminders surface in one place; errors block saving and downloading
 - 💾 **Slide library** — Save slides as real YAML, Marp, and HTML files; re-download, delete with confirmation, or select cards to compile
@@ -56,7 +56,7 @@ A Python Flask web application that creates musician-friendly slides with lyrics
 
 - **[uv](https://docs.astral.sh/uv/)** (manages Python, virtual environments, and dependencies — replaces `pip` + `venv` + `pyenv`)
   > Install uv once: `curl -LsSf https://astral.sh/uv/install.sh | sh` (or `pip install uv`, or `brew install uv`).
-- **Node.js 16+** for the Marp CLI (used by the HTML rendering pipeline)
+- **Node.js 18+** (Node 20 recommended) for the Marp CLI (used by the HTML rendering pipeline)
 - A modern web browser
 
 > The repository ships with sample song files in `data/saved_slides/` — these are templates you can use or replace. The `.python-version` file pins Python 3.10 so `uv` picks the right interpreter automatically.
@@ -117,6 +117,23 @@ uv run python src/main.py
 
 The server starts on **http://localhost:5000**. Open that URL in your browser to access the web UI.
 
+Debug mode is off by default. For auto-reload during development, run:
+
+```bash
+FLASK_DEBUG=1 uv run python src/main.py
+```
+
+### Deploy to Railway (free plan)
+
+The repository includes a `Dockerfile` (Python 3.10, Node 20, Marp CLI, gunicorn), `railway.json`, and `docker-entrypoint.sh`. Short version:
+
+1. Push the repo to GitHub and create a Railway service from it.
+2. Add a volume mounted at `/app/data` so saved slides, runs, and exports survive restarts.
+3. Set `BAND_DECK_PASSWORD` (required in the container). Optional: `BAND_DECK_USERNAME` (default `band`).
+4. Open the Railway URL and log in with the browser's username/password prompt.
+
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#railway-free-plan) for the full steps and free-plan limits.
+
 ### Run the tests
 
 ```bash
@@ -154,6 +171,7 @@ All endpoints live under `/api/`. **No rate limiting is enforced** at the applic
 | :----- | :------------------------------------ | :--------------------------------------------------------------- |
 | GET    | `/api/search`                         | Search a song. Params: `song`, optional `artist`, optional `key` |
 | GET    | `/api/health`                         | Reports Marp CLI availability + storage usage                    |
+| GET    | `/api/support`                        | Donation appeal settings for the web UI                          |
 | POST   | `/api/generate_yaml`                  | Build a typed SongYAML from raw search/scrape output             |
 | POST   | `/api/preview`                        | Render an HTML preview deck from a SongYAML payload             |
 | POST   | `/api/regenerate`                     | Re-render after edits to the SongYAML                            |
@@ -202,7 +220,7 @@ Band-Deck/
 │   │   └── api.py             # API blueprint (search, preview, save_slide, etc.)
 │   ├── utils/
 │   │   ├── search.py          # Song-source scraper + chord transposition
-│   │   ├── marp_generator.py  # Marp markdown generation (practice/performance/simple)
+│   │   ├── marp_generator.py  # Marp markdown generation (musician/audience)
 │   │   ├── html_renderer.py   # Marp CLI subprocess + safety checks
 │   │   ├── yaml_models.py     # SongYAML dataclasses and JSON schema
 │   │   ├── yaml_converter.py  # Search → SongYAML conversion
@@ -236,6 +254,28 @@ For full legal terms (intended use, licensing responsibilities, redistribution, 
 
 ---
 
+## 💛 Support Band-Deck
+
+If you run Band-Deck for others, it can cost money each month for hosting, a domain, and optional AI calls. The app shows a donation appeal that points to [https://ko-fi.com/jonting](https://ko-fi.com/jonting). No payment data goes through Band-Deck.
+
+You can change or hide the appeal with environment variables:
+
+| Variable | Required | Description |
+| :------- | :------- | :---------- |
+| `BAND_DECK_DONATE_URL` | No | `http(s)` link to your donation page. Default: `https://ko-fi.com/jonting`. Set an empty value or an invalid URL to hide the appeal. |
+| `BAND_DECK_DONATE_LABEL` | No | Donation button text. Default: `Support Band-Deck`. |
+| `BAND_DECK_COST_NOTE` | No | Short running-cost line shown under the appeal, for example `about $5 per month for hosting`. |
+
+```bash
+BAND_DECK_DONATE_URL="https://ko-fi.com/jonting" \
+BAND_DECK_COST_NOTE='about $5 per month for hosting' \
+uv run python src/main.py
+```
+
+When enabled, the appeal appears as a **Help keep Band-Deck online** card before the copyright notice and as a small **Support** link in the header. After a successful download or save, a small reminder toast shows the link without blocking the page. Set `BAND_DECK_DONATE_URL` to an empty value to hide the card, header link, and reminder. See [Donation Appeal](docs/DEPLOYMENT.md#donation-appeal-optional) for platform options and tips.
+
+---
+
 ## 🙏 Acknowledgements
 
 - Band-Deck pulls lyrics and chords from any number of public chord/lyric sites on the internet; today a default scraper ships in `src/utils/search.py`.
@@ -244,4 +284,4 @@ For full legal terms (intended use, licensing responsibilities, redistribution, 
 
 ---
 
-> 💡 **Tip:** Run `python src/main.py` in debug mode (default) for auto-reload during development. Toggle it off (`debug=False`) for any production-like deployment.
+> 💡 **Tip:** Debug mode is off by default. Set `FLASK_DEBUG=1` for auto-reload during development. For production, use gunicorn as shown in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).

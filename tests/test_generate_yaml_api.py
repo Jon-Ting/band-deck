@@ -43,6 +43,7 @@ def test_generate_yaml_converts_metadata_chart_and_target_key():
     assert result["yaml"]["license_number"] == "1234567"
     assert result["yaml"]["copyright"] == "Copyright 2026 Example Publisher"
     assert result["yaml"]["original_key"] == "G"
+    assert result["yaml"]["display_key"] == "G"
     assert result["yaml"]["target_key"] == "G"
     assert result["yaml"]["bpm"] == 72
     assert result["yaml"]["time_signature"] == "4/4"
@@ -99,6 +100,7 @@ def test_generate_yaml_uses_unknown_when_keys_are_missing():
     assert response.status_code == 200
     result = response.get_json()
     assert result["yaml"]["original_key"] == "unknown"
+    assert result["yaml"]["display_key"] == "G"
     assert result["yaml"]["target_key"] == "unknown"
     assert result["validation"] == {"valid": True, "errors": []}
 
@@ -144,7 +146,9 @@ def test_generate_yaml_accepts_search_response_key_as_target_key_fallback():
     assert result["yaml"]["title"] == "Requested Title"
     assert result["yaml"]["authors"] == ["Writer One"]
     assert result["yaml"]["original_key"] == "A"
+    assert result["yaml"]["display_key"] == "G"
     assert result["yaml"]["target_key"] == "G"
+    assert result["yaml"]["capo"] is None
     assert result["yaml"]["source_urls"] == ["https://example.test/song"]
     assert result["yaml"]["arrangement"] == ["Verse 1"]
     assert result["yaml"]["sections"]["Verse 1"]["lines"] == [
@@ -169,7 +173,7 @@ def test_generate_yaml_target_key_takes_precedence_over_key():
         json={
             "title": "Both Keys",
             "artist": "Writer One",
-            "content": "Verse 1\n    A\nPlaceholder lyric line",
+            "content": "Verse 1\n    G\nPlaceholder lyric line",
             "original_key": "C",
             "key": "G",          # what /api/search would return
             "target_key": "D",   # what the editor/regenerate flow sends
@@ -179,7 +183,12 @@ def test_generate_yaml_target_key_takes_precedence_over_key():
     assert response.status_code == 200
     result = response.get_json()
 
+    assert result["yaml"]["display_key"] == "G"
     assert result["yaml"]["target_key"] == "D"
+    assert result["yaml"]["capo"] == "7"
+    assert result["yaml"]["sections"]["Verse 1"]["lines"][0]["chords"] == [
+        {"chord": "G", "position": 4}
+    ]
 
 
 def test_generate_yaml_falls_back_to_original_key_when_no_key_or_target_key():
@@ -204,4 +213,33 @@ def test_generate_yaml_falls_back_to_original_key_when_no_key_or_target_key():
     result = response.get_json()
 
     assert result["yaml"]["original_key"] == "A"
+    assert result["yaml"]["display_key"] == "A"
     assert result["yaml"]["target_key"] == "A"
+
+
+def test_generate_yaml_emits_scripture_spans():
+    client = make_client()
+
+    response = client.post(
+        "/api/generate_yaml",
+        json={
+            "title": "Scripture Song",
+            "artist": "Writer One",
+            "content": "Verse 1\n    G      C\nFor {{God}} so loved",
+            "original_key": "G",
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.get_json()
+
+    assert result["validation"] == {"valid": True, "errors": []}
+    line = result["yaml"]["sections"]["Verse 1"]["lines"][0]
+    assert line == {
+        "text": "For God so loved",
+        "chords": [
+            {"chord": "G", "position": 4},
+            {"chord": "C", "position": 11},
+        ],
+        "scriptures": [{"start": 4, "end": 7}],
+    }

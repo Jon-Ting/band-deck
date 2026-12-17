@@ -12,9 +12,15 @@ from src.agents.runtime import get_run as get_agent_run
 from src.agents.runtime import plan_run as plan_agent_run
 from src.agents.runtime import get_run_file as get_agent_run_file
 from src.agents.runtime import run_goal as run_agent_goal
-from src.utils.chordpro_parser import ChordPosition, ChordProLine, parse_chordpro
+from src.utils.chordpro_parser import (
+    ChordPosition,
+    ChordProLine,
+    parse_chordpro,
+    scripture_spans_from_payload,
+)
 from src.utils.compiler import CompilationError, compile_slides_html
 from src.utils.html_renderer import RenderError
+from src.utils.marp_generator import normalize_style
 from src.utils.preview import (
     SavedSlideNotFoundError,
     SavedSlidePreviewError,
@@ -41,9 +47,10 @@ from src.utils.slide_storage import (
     save_slide,
     update_slide,
 )
+from src.utils.support import get_support_status
 from src.utils.yaml_api import generate_yaml_response
 from src.utils.yaml_converter import infer_section_type
-from src.utils.yaml_models import SongSection, SongYAML
+from src.utils.yaml_models import SongSection, SongYAML, song_to_dict
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -77,6 +84,7 @@ def search_song():
 
     if target_key:
         result['key'] = target_key
+        result['display_key'] = target_key
     return jsonify(result)
 
 
@@ -129,6 +137,12 @@ def api_ai_status():
     return jsonify(get_ai_status())
 
 
+@api_bp.route('/support', methods=['GET'])
+def api_support():
+    """Report donation appeal settings for the web UI."""
+    return jsonify(get_support_status())
+
+
 @api_bp.route('/generate_yaml', methods=['POST'])
 def api_generate_yaml():
     """Generate structured song YAML data from metadata and chart data."""
@@ -164,9 +178,9 @@ def api_validate_song():
         song (dict)               - The song YAML payload (title, authors,
                                     target_key, sections, arrangement, ...).
         style (str, optional)     - Slide style variant used to estimate
-                                    slide overflow (``"practice"``,
-                                    ``"performance"``, ``"simple"``).
-                                    Defaults to ``"practice"``.
+                                    slide overflow (``"musician"``,
+                                    ``"audience"``).
+                                    Defaults to ``"musician"``.
         check_placeholders (bool) - When true, also flag TODO/TBD/XXX/{}/
                                     [placeholder] markers in the lyrics and
                                     metadata. Defaults to false (the
@@ -184,7 +198,7 @@ def api_validate_song():
     if not isinstance(payload, dict):
         return jsonify({'error': 'JSON object body is required'}), 400
 
-    style = str(payload.get('style') or 'practice')
+    style = normalize_style(payload.get('style'))
     check_placeholders = bool(payload.get('check_placeholders', False))
 
     raw_song = payload.get('song')
@@ -263,7 +277,15 @@ def _song_from_api_payload(song_payload: dict) -> SongYAML:
                         for chord in (line_payload.get('chords') or [])
                         if isinstance(chord, dict)
                     ]
-                    parsed_lines.append(ChordProLine(text=text, chords=chords))
+                    parsed_lines.append(
+                        ChordProLine(
+                            text=text,
+                            chords=chords,
+                            scriptures=scripture_spans_from_payload(
+                                line_payload.get('scriptures')
+                            ),
+                        )
+                    )
 
         section_name_str = str(section_payload.get('name') or section_name)
         section_type_str = str(section_payload.get('type') or infer_section_type(section_name_str))
@@ -311,6 +333,7 @@ def _song_from_api_payload(song_payload: dict) -> SongYAML:
         license_number=song_payload.get('license_number') or song_payload.get('ccli_number'),
         copyright=song_payload.get('copyright'),
         original_key=str(song_payload.get('original_key') or 'unknown').strip() or 'unknown',
+        display_key=song_payload.get('display_key'),
         target_key=str(song_payload.get('target_key') or 'unknown').strip() or 'unknown',
         bpm=song_payload.get('bpm'),
         time_signature=song_payload.get('time_signature'),
@@ -346,7 +369,7 @@ def api_download_current_song(format):
 
     Request body:
         song (dict): Current SongYAML payload from the editor.
-        style (str, optional): Slide style preset (default: ``practice``).
+        style (str, optional): Slide style preset (default: ``musician``).
     """
     if format not in {'html', 'marp', 'pdf', 'pptx'}:
         return jsonify({
@@ -360,9 +383,8 @@ def api_download_current_song(format):
     song_payload = payload.get('song')
     if not isinstance(song_payload, dict):
         return jsonify({'error': 'song payload is required'}), 400
-    style = str(payload.get('style') or 'practice')
+    style = normalize_style(payload.get('style'))
 
-    from dataclasses import asdict
     from src.utils.marp_generator import generate_marp
     from src.utils.preview import _options_from_payload, _song_from_payload
     from src.utils.yaml_api import validate_song_yaml_dict
@@ -373,7 +395,7 @@ def api_download_current_song(format):
     except (ValueError, TypeError, KeyError) as exc:
         return jsonify({'error': str(exc)}), 400
 
-    validation = validate_song_yaml_dict(asdict(song))
+    validation = validate_song_yaml_dict(song_to_dict(song))
     if not validation['valid']:
         return jsonify({'error': 'Invalid song YAML', 'validation': validation}), 400
 

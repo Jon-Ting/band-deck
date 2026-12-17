@@ -51,6 +51,12 @@ document.addEventListener('DOMContentLoaded', function() {
     const aiStatusLabel = document.getElementById('ai-status-label');
     const agentAiNote = document.getElementById('agent-ai-note');
     const agentAiNoteText = document.getElementById('agent-ai-note-text');
+    const supportCard = document.getElementById('support-card');
+    const supportButton = document.getElementById('support-button');
+    const supportLink = document.getElementById('support-link');
+    const supportCost = document.getElementById('support-cost');
+    const supportCostNote = document.getElementById('support-cost-note');
+    let supportConfig = null;
     const checks = {
         errors: {
             group: document.getElementById('checks-errors-group'),
@@ -171,7 +177,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     song: songData,
-                    style: style || 'practice',
+                    style: style || 'musician',
                     check_placeholders: false,
                 }),
             });
@@ -196,12 +202,23 @@ document.addEventListener('DOMContentLoaded', function() {
     let compilingDeck = false;
     let savedSlidePreview = null;
     let savedPreviewRequestId = 0;
-    let currentStyle = 'practice';
+    function defaultFontSizeForStyle(style, song, aspectRatio) {
+        if (
+            typeof window !== 'undefined'
+            && window.AudienceFont
+            && typeof window.AudienceFont.defaultFontSizeForStyle === 'function'
+        ) {
+            return window.AudienceFont.defaultFontSizeForStyle(style, song, aspectRatio);
+        }
+        return style === 'audience' ? 60 : 28;
+    }
+    let currentStyle = 'musician';
     let currentDisplayOptions = {
         show_metadata: true,
         font_size: 28,
         max_lines_per_slide: 6,
     };
+    let currentFontSizeIsGuess = false;
     const selectedSlideIds = new Set();
 
     // Keep the host page and the other editor in sync. Both editors clone
@@ -209,10 +226,22 @@ document.addEventListener('DOMContentLoaded', function() {
     // edit could overwrite each other's changes.
     function syncSongData(source, song, style, displayOptions) {
         if (!song) { return; }
+        const previousStyle = currentStyle;
         currentSongData = song;
         if (style) { currentStyle = style; }
         if (source === 'song' && displayOptions) {
+            const previousFontSize = currentDisplayOptions.font_size;
             currentDisplayOptions = { ...currentDisplayOptions, ...displayOptions };
+            if (songEditor && typeof songEditor.isFontSizeGuessed === 'function') {
+                currentFontSizeIsGuess = songEditor.isFontSizeGuessed();
+            } else if (currentStyle !== previousStyle) {
+                currentFontSizeIsGuess = currentStyle === 'audience';
+            } else if (
+                Object.prototype.hasOwnProperty.call(displayOptions, 'font_size')
+                && displayOptions.font_size !== previousFontSize
+            ) {
+                currentFontSizeIsGuess = false;
+            }
             if (arrangementEditor && typeof arrangementEditor.setDisplayOptions === 'function') {
                 arrangementEditor.setDisplayOptions(currentDisplayOptions);
             }
@@ -254,8 +283,49 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    // Show the donation appeal only when the server has a donation link.
+    function applySupportStatus(status) {
+        supportConfig = null;
+        if (!status || !status.enabled || typeof status.url !== 'string') { return; }
+        let donateUrl;
+        try {
+            donateUrl = new URL(status.url, window.location.origin);
+        } catch (error) {
+            return;
+        }
+        if (donateUrl.protocol !== 'http:' && donateUrl.protocol !== 'https:') { return; }
+
+        const supportLabel = typeof status.button_label === 'string' && status.button_label.trim()
+            ? status.button_label.trim()
+            : 'Support Band-Deck';
+        supportConfig = { url: donateUrl.href, label: supportLabel };
+
+        if (supportButton) {
+            supportButton.href = donateUrl.href;
+            supportButton.textContent = supportLabel;
+        }
+        if (supportLink) {
+            supportLink.href = donateUrl.href;
+            supportLink.hidden = false;
+        }
+        if (supportCost && supportCostNote && typeof status.cost_note === 'string' && status.cost_note.trim()) {
+            supportCostNote.textContent = status.cost_note.trim();
+            supportCost.hidden = false;
+        }
+        if (supportCard) { supportCard.hidden = false; }
+    }
+
+    function loadSupportStatus() {
+        if (!supportCard && !supportLink) { return; }
+        fetch('/api/support')
+            .then(response => (response.ok ? response.json() : null))
+            .then(applySupportStatus)
+            .catch(() => {});
+    }
+
     // Load saved slides on page load
     loadSavedSlides();
+    loadSupportStatus();
 
     // Handle download format selection
     if (downloadFormatSelect && downloadButton) {
@@ -449,6 +519,16 @@ document.addEventListener('DOMContentLoaded', function() {
         // Initialize components if not already done
         initializeComponents();
         
+        if (currentStyle === 'audience' && currentFontSizeIsGuess) {
+            currentDisplayOptions = {
+                ...currentDisplayOptions,
+                font_size: defaultFontSizeForStyle(
+                    'audience',
+                    songData,
+                    currentDisplayOptions.aspect_ratio
+                ),
+            };
+        }
         fetch('/api/preview', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -485,11 +565,19 @@ document.addEventListener('DOMContentLoaded', function() {
             // Set song data in SongEditor
             if (songEditor) {
                 songEditor.setSongData(songData);
+                if (typeof songEditor.setDisplayOptions === 'function') {
+                    songEditor.setDisplayOptions(currentDisplayOptions, {
+                        fontSizeIsGuess: currentFontSizeIsGuess,
+                    });
+                }
             }
 
             // Set song data in ArrangementEditor
             if (arrangementEditor) {
                 arrangementEditor.setSongData(songData);
+                if (typeof arrangementEditor.setDisplayOptions === 'function') {
+                    arrangementEditor.setDisplayOptions(currentDisplayOptions);
+                }
             }
 
             resetSearchButton();
@@ -500,7 +588,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             previewContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
             // One summary covers warnings, overflow and licensing.
-            refreshValidation(songData, 'practice');
+            refreshValidation(songData, currentStyle);
         })
         .catch(error => {
             loadingIndicator.hidden = true;
@@ -518,6 +606,7 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
+        let downloaded = false;
         try {
             if (format === 'yaml') {
                 // Download YAML source from the current editor state.
@@ -531,6 +620,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 a.click();
                 document.body.removeChild(a);
                 window.URL.revokeObjectURL(url);
+                downloaded = true;
             } else if (format === 'html' || format === 'marp' || format === 'pdf' || format === 'pptx') {
                 // Render server-side from the current editor state so the
                 // file always matches the latest edits and display options.
@@ -539,7 +629,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         song: currentSongData,
-                        style: currentStyle || 'practice',
+                        style: currentStyle || 'musician',
                         options: currentDisplayOptions,
                     }),
                 });
@@ -568,13 +658,55 @@ document.addEventListener('DOMContentLoaded', function() {
                 a.click();
                 document.body.removeChild(a);
                 window.URL.revokeObjectURL(url);
+                downloaded = true;
             } else {
                 showError(`Download format "${format}" is not yet implemented.`);
             }
+            if (downloaded) { showSupportReminder(); }
         } catch (error) {
             console.error('Download failed:', error);
             showError(`Failed to download ${format.toUpperCase()}: ${error.message}`);
         }
+    }
+
+    function filenameFromResponse(response, fallback) {
+        const disposition = response.headers.get('Content-Disposition') || '';
+        const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+        const plainMatch = /filename="?([^";]+)"?/i.exec(disposition);
+        const rawName = (utf8Match && utf8Match[1]) || (plainMatch && plainMatch[1]);
+        if (!rawName) { return fallback; }
+        try {
+            return decodeURIComponent(rawName);
+        } catch (_) {
+            return rawName;
+        }
+    }
+
+    function saveBlob(blob, filename) {
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.URL.revokeObjectURL(url);
+    }
+
+    async function downloadUrlAsFile(href, fallbackName) {
+        const response = await fetch(href);
+        if (!response.ok) {
+            let message = 'Failed to download the file.';
+            try {
+                const body = await response.json();
+                if (body && body.error) { message = body.error; }
+            } catch (_) {
+                // Non-JSON error response; keep the generic message.
+            }
+            throw new Error(message);
+        }
+        const blob = await response.blob();
+        saveBlob(blob, filenameFromResponse(response, fallbackName));
     }
 
     // Helper: convert song data to YAML string
@@ -594,6 +726,12 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         if (songData.copyright) {
             yaml += `copyright: "${songData.copyright}"\n`;
+        }
+        if (songData.original_key) {
+            yaml += `original_key: ${songData.original_key}\n`;
+        }
+        if (songData.display_key) {
+            yaml += `display_key: ${songData.display_key}\n`;
         }
         yaml += `target_key: ${songData.target_key || 'unknown'}\n`;
         if (songData.bpm) {
@@ -703,7 +841,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 artist: currentSongData.artist
                     || (Array.isArray(currentSongData.authors) ? currentSongData.authors.join(', ') : ''),
                 key: currentSongData.key || currentSongData.target_key || 'unknown',
-                style: currentStyle || 'practice',
+                style: currentStyle || 'musician',
                 display_options: { ...currentDisplayOptions },
             };
             fetch('/api/save_slide', {
@@ -720,6 +858,7 @@ document.addEventListener('DOMContentLoaded', function() {
             })
             .then(() => {
                 showSuccess('Slide saved to your library.');
+                showSupportReminder();
                 loadSavedSlides();
             })
             .catch(error => showError(error.message || 'Failed to save slide.'))
@@ -976,14 +1115,21 @@ document.addEventListener('DOMContentLoaded', function() {
             downloadBtn.className = 'download-saved-slide';
             downloadBtn.textContent = 'Download';
             downloadBtn.dataset.id = slideId;
-            downloadBtn.addEventListener('click', () => {
+            downloadBtn.addEventListener('click', async () => {
                 const format = formatSelect.value || 'html';
-                const link = document.createElement('a');
-                link.href = `/api/saved_slide/${encodeURIComponent(slideId)}/download/${encodeURIComponent(format)}`;
-                link.rel = 'noopener';
-                document.body.appendChild(link);
-                link.click();
-                link.remove();
+                const extension = format === 'marp' ? 'marp.md' : format;
+                downloadBtn.disabled = true;
+                try {
+                    await downloadUrlAsFile(
+                        `/api/saved_slide/${encodeURIComponent(slideId)}/download/${encodeURIComponent(format)}`,
+                        `${title}.${extension}`
+                    );
+                    showSupportReminder();
+                } catch (error) {
+                    showError(error.message || 'Failed to download the saved slide.');
+                } finally {
+                    downloadBtn.disabled = false;
+                }
             });
 
             const deleteBtn = document.createElement('button');
@@ -1070,6 +1216,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 link.remove();
                 window.URL.revokeObjectURL(url);
                 showSuccess(`Combined deck downloaded (${orderedIds.length} slide${orderedIds.length === 1 ? '' : 's'}).`);
+                showSupportReminder();
             } catch (error) {
                 showError(error.message || 'Failed to build the combined deck.');
             } finally {
@@ -1164,12 +1311,21 @@ document.addEventListener('DOMContentLoaded', function() {
         list.appendChild(li);
     }
 
-    function appendDownloadItem(list, href, text) {
+    function appendDownloadItem(list, href, text, fallbackName = 'download') {
         const li = document.createElement('li');
         const link = document.createElement('a');
         link.href = href;
         link.textContent = text;
         link.setAttribute('download', '');
+        link.addEventListener('click', async (event) => {
+            event.preventDefault();
+            try {
+                await downloadUrlAsFile(href, fallbackName);
+                showSupportReminder();
+            } catch (error) {
+                showError(error.message || 'Failed to download the file.');
+            }
+        });
         li.appendChild(link);
         list.appendChild(li);
     }
@@ -1297,14 +1453,16 @@ document.addEventListener('DOMContentLoaded', function() {
                 appendDownloadItem(
                     agentRunOutputList,
                     `/api/agent/runs/${encodeURIComponent(runId)}/compiled`,
-                    'Download compiled deck'
+                    'Download compiled deck',
+                    'Compiled_Slide_Deck.html'
                 );
             }
             if (artefacts.export_path && runId) {
                 appendDownloadItem(
                     agentRunOutputList,
                     `/api/agent/runs/${encodeURIComponent(runId)}/export`,
-                    'Download rights review file'
+                    'Download rights review file',
+                    'rights-review.json'
                 );
             }
             agentRunOutput.hidden = setlist.length === 0 && !artefacts.compiled_path && !artefacts.export_path;
@@ -1329,14 +1487,44 @@ document.addEventListener('DOMContentLoaded', function() {
             (payload.status === 'awaiting_approval' || payload.status === 'needs_review' || payload.status === 'completed')) {
             initializeComponents();
             currentSongData = artefacts.song_yaml;
+            const runStyle = artefacts.style
+                || (artefacts.validation && artefacts.validation.style)
+                || artefacts.song_yaml.style;
+            if (runStyle) {
+                const nextStyle = String(runStyle).trim().toLowerCase();
+                currentStyle = nextStyle === 'audience' ? 'audience' : 'musician';
+                currentSongData.style = currentStyle;
+                currentDisplayOptions = {
+                    ...currentDisplayOptions,
+                    font_size: defaultFontSizeForStyle(
+                        currentStyle,
+                        artefacts.song_yaml,
+                        currentDisplayOptions.aspect_ratio
+                    ),
+                };
+                currentFontSizeIsGuess = currentStyle === 'audience';
+            }
             if (slidePreview) {
                 slidePreview.loadPreview(artefacts.html_content, {
                     slideCount: artefacts.slide_count,
                     warnings: [],
                 });
             }
-            if (songEditor) { songEditor.setSongData(artefacts.song_yaml); }
-            if (arrangementEditor) { arrangementEditor.setSongData(artefacts.song_yaml); }
+            if (songEditor) {
+                songEditor.setSongData(artefacts.song_yaml);
+                if (typeof songEditor.setDisplayOptions === 'function') {
+                    songEditor.setDisplayOptions(currentDisplayOptions, {
+                        fontSizeIsGuess: currentFontSizeIsGuess,
+                    });
+                }
+            }
+
+            if (arrangementEditor) {
+                arrangementEditor.setSongData(artefacts.song_yaml);
+                if (typeof arrangementEditor.setDisplayOptions === 'function') {
+                    arrangementEditor.setDisplayOptions(currentDisplayOptions);
+                }
+            }
             previewContainer.hidden = false;
             if (arrangementEditorContainer) { arrangementEditorContainer.hidden = false; }
             validationBlocked = false;
@@ -1363,6 +1551,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 renderAgentRun(payload);
                 if (payload.artefacts && payload.artefacts.saved_slide) {
                     showSuccess('The deck was saved to your library.');
+                    showSupportReminder();
                     loadSavedSlides();
                 } else if (payload.artefacts && payload.artefacts.compiled_path) {
                     showSuccess('The setlist deck is ready to download.');
@@ -1434,12 +1623,15 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // Toast notifications stay visible wherever the user is scrolled.
-    function showToast(message, variant = 'info') {
+    function showToast(message, variant = 'info', options = {}) {
         const region = document.getElementById('toast-region');
         if (!region) { return; }
+        if (options.id && region.querySelector(`[data-toast-id="${options.id}"]`)) { return; }
         const toast = document.createElement('div');
         toast.className = `toast toast--${variant}`;
+        if (options.id) { toast.dataset.toastId = options.id; }
         const text = document.createElement('span');
+        text.className = 'toast__text';
         text.textContent = message;
         const close = document.createElement('button');
         close.type = 'button';
@@ -1450,13 +1642,39 @@ document.addEventListener('DOMContentLoaded', function() {
             if (toast.parentNode === region) { region.removeChild(toast); }
         };
         close.addEventListener('click', remove);
-        toast.append(text, close);
+        toast.appendChild(text);
+        if (options.link && typeof options.link.href === 'string' && options.link.href) {
+            const link = document.createElement('a');
+            link.className = 'toast__link';
+            link.href = options.link.href;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = options.link.label || 'Support Band-Deck';
+            toast.appendChild(link);
+        }
+        toast.appendChild(close);
         region.appendChild(toast);
-        setTimeout(remove, 4000);
+        const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : 4000;
+        setTimeout(remove, timeoutMs);
     }
 
     function showSuccess(message) {
         showToast(message, 'success');
+    }
+
+    // Small, dismissible reminder after a download or save. Only shown when a
+    // valid donation link is configured.
+    function showSupportReminder() {
+        if (!supportConfig || !supportConfig.url) { return; }
+        showToast(
+            'Band-Deck is free. If it helps you, you can support hosting costs.',
+            'support',
+            {
+                id: 'support-reminder',
+                timeoutMs: 8000,
+                link: { href: supportConfig.url, label: supportConfig.label },
+            }
+        );
     }
 
     // Cleanup Temporary Files button handler

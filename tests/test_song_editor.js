@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const SongEditor = require('../src/static/js/song_editor.js');
+const AudienceFont = require('../src/static/js/audience_font.js');
 
 class FakeClassList {
   constructor() {
@@ -211,6 +212,7 @@ test('renders editable metadata and section fields', () => {
   assert.equal(editor.fields.title.value, 'Example Song');
   assert.equal(editor.fields.copyright.value, '');
   assert.equal(editor.fields.license_number.value, '');
+  assert.equal(editor.fields.display_key.value, 'D');
   assert.equal(editor.fields.target_key.value, 'D');
   assert.equal(editor.fields.bpm.value, '72');
   assert.equal(editor.fields.show_song_map, undefined);
@@ -220,14 +222,125 @@ test('renders editable metadata and section fields', () => {
   assert.equal(editor.sectionFields['Verse 1'].value.includes('[D]Placeholder lyric'), true);
 });
 
-test('missing target key displays unknown in the editor', () => {
+test('changing target key recomputes capo from display key', () => {
+  const { editor } = makeEditor();
+  const song = makeSong();
+  song.original_key = 'D';
+  song.display_key = 'A';
+  song.target_key = 'A';
+  delete song.capo;
+  editor.setSongData(song);
+
+  assert.equal(editor.fields.capo.value, '');
+  assert.equal(editor.songData.capo, null);
+
+  editor.fields.target_key.value = 'D';
+  editor.fields.target_key.dispatchEvent(new FakeEvent('input'));
+
+  assert.equal(editor.songData.target_key, 'D');
+  assert.equal(editor.songData.capo, '5');
+  assert.equal(editor.fields.capo.value, '5');
+
+  editor.fields.target_key.value = 'A';
+  editor.fields.target_key.dispatchEvent(new FakeEvent('input'));
+
+  assert.equal(editor.songData.capo, null);
+  assert.equal(editor.fields.capo.value, '');
+});
+
+
+test('editor fills missing capo from display and target keys on load', () => {
+  const { editor } = makeEditor();
+  const song = makeSong();
+  song.original_key = 'D';
+  song.display_key = 'D';
+  song.target_key = 'E';
+  delete song.capo;
+  editor.setSongData(song);
+
+  assert.equal(editor.fields.capo.value, '2');
+  assert.equal(editor.songData.capo, '2');
+});
+
+
+test('editor leaves capo empty when display and target keys match', () => {
+  const { editor } = makeEditor();
+  const song = makeSong();
+  song.original_key = 'A';
+  song.display_key = 'G';
+  song.target_key = 'G';
+  delete song.capo;
+  editor.setSongData(song);
+
+  assert.equal(editor.fields.capo.value, '');
+  assert.equal(editor.songData.capo, null);
+});
+
+
+test('display key field loads from song data and edits update song data', () => {
+  const { editor, fetchCalls, timers } = makeEditor();
+  const song = makeSong();
+  song.display_key = 'G';
+  editor.setSongData(song);
+
+  assert.equal(editor.fields.display_key.value, 'G');
+
+  editor.fields.display_key.value = 'A';
+  editor.fields.display_key.dispatchEvent(new FakeEvent('input'));
+  timers.runOnlyTimer();
+
+  assert.equal(editor.songData.display_key, 'A');
+  assert.equal(JSON.parse(fetchCalls[0].init.body).song.display_key, 'A');
+});
+
+
+test('changing display key recomputes capo from display to target', () => {
+  const { editor } = makeEditor();
+  const song = makeSong();
+  song.original_key = 'D';
+  song.display_key = 'A';
+  song.target_key = 'D';
+  song.capo = '5';
+  editor.setSongData(song);
+
+  editor.fields.display_key.value = 'G';
+  editor.fields.display_key.dispatchEvent(new FakeEvent('input'));
+
+  assert.equal(editor.songData.display_key, 'G');
+  assert.equal(editor.songData.capo, '7');
+  assert.equal(editor.fields.capo.value, '7');
+});
+
+
+test('changing target key is not blocked when original key is unknown', () => {
+  const { editor } = makeEditor();
+  const song = makeSong();
+  song.original_key = 'unknown';
+  song.display_key = 'A';
+  song.target_key = 'D';
+  delete song.capo;
+  editor.setSongData(song);
+
+  assert.equal(editor.fields.capo.value, '5');
+
+  editor.fields.target_key.value = 'A';
+  editor.fields.target_key.dispatchEvent(new FakeEvent('input'));
+
+  assert.equal(editor.songData.capo, null);
+  assert.equal(editor.fields.capo.value, '');
+});
+
+
+test('missing target key displays blank in the editor', () => {
   const { editor } = makeEditor();
   const song = makeSong();
   delete song.target_key;
 
   editor.setSongData(song);
 
-  assert.equal(editor.fields.target_key.value, 'unknown');
+  assert.equal(editor.fields.display_key.value, 'D');
+  assert.equal(editor.fields.target_key.value, '');
+  assert.equal(editor.targetKeyHint, undefined);
 });
 
 test('input edits update song data and debounce regeneration for 500ms', async () => {
@@ -248,7 +361,7 @@ test('input edits update song data and debounce regeneration for 500ms', async (
   assert.equal(fetchCalls[0].url, '/api/regenerate');
   const payload = JSON.parse(fetchCalls[0].init.body);
   assert.equal(payload.song.title, 'Edited Song');
-  assert.equal(payload.style, 'practice');
+  assert.equal(payload.style, 'musician');
   assert.deepEqual(payload.options, {
     show_metadata: true,
     font_size: 28,
@@ -669,4 +782,249 @@ test('a real section named like a derived note key keeps its practice notes', ()
   assert.deepEqual(editor.songData.practice_notes, {
     'Verse (slide 2)': ['Real section note'],
   });
+});
+
+test('editor textarea shows scripture markers with chords and keeps them on edit', () => {
+  const { editor, timers } = makeEditor();
+  const song = makeSong();
+  song.sections['Verse 1'].lines = [{
+    text: 'For God so loved',
+    chords: [{ chord: 'D', position: 0 }, { chord: 'G', position: 11 }],
+    scriptures: [{ start: 4, end: 7 }],
+  }];
+
+  editor.setSongData(song);
+
+  const textarea = editor.sectionFields['Verse 1'];
+  assert.equal(textarea.value, '[D]For {{God}} so [G]loved');
+  assert.equal(
+    editor._lineToChordPro({
+      text: 'For God so loved',
+      chords: [{ chord: 'G', position: 11 }],
+      scriptures: [{ start: 0, end: 3 }, { start: 4, end: 7 }],
+    }),
+    '{{For}} {{God}} so [G]loved',
+  );
+  assert.equal(
+    editor._lineToChordPro({
+      text: 'For God',
+      chords: [{ chord: 'G', position: 7 }],
+      scriptures: [{ start: 4, end: 7 }],
+    }),
+    'For {{God}}[G]',
+  );
+  assert.equal(
+    editor._lineToChordPro({
+      text: 'For God so loved',
+      chords: [{ chord: 'G', position: 0 }],
+      scriptures: [{ start: 0, end: 3 }, { start: 2, end: 7 }, { start: 4, end: 7 }],
+    }),
+    '[G]{{For God}} so loved',
+  );
+  assert.equal(
+    editor._lineToChordPro({
+      text: '\u{1f3b5} God so loved',
+      chords: [{ chord: 'G', position: 2 }],
+      scriptures: [{ start: 2, end: 5 }],
+    }),
+    '\u{1f3b5} [G]{{God}} so loved',
+  );
+
+  textarea.value = textarea.value.replace('God', 'Christ');
+  textarea.dispatchEvent(new FakeEvent('input'));
+
+  assert.deepEqual(editor.songData.sections['Verse 1'].lines, [
+    { chordpro: '[D]For {{Christ}} so [G]loved' },
+  ]);
+  assert.equal(timers.callbacks.size, 1);
+});
+
+test('audience style starts at 60px for short lyrics and font size edits apply', async () => {
+  const { editor, fetchCalls, timers } = makeEditor();
+  editor.setSongData(makeSong());
+
+  editor.fields.style.value = 'audience';
+  editor.fields.style.dispatchEvent(new FakeEvent('change'));
+  assert.equal(editor.style, 'audience');
+  assert.equal(editor.options.font_size, 60);
+  assert.equal(editor.fields.font_size.value, '60');
+  await timers.runOnlyTimer();
+  assert.equal(fetchCalls.length, 1);
+  let payload = JSON.parse(fetchCalls[0].init.body);
+  assert.equal(payload.style, 'audience');
+  assert.equal(payload.options.font_size, 60);
+
+  editor.fields.font_size.value = '44';
+  editor.fields.font_size.dispatchEvent(new FakeEvent('input'));
+  assert.equal(editor.options.font_size, 44);
+  await timers.runOnlyTimer();
+  assert.equal(fetchCalls.length, 2);
+  payload = JSON.parse(fetchCalls[1].init.body);
+  assert.equal(payload.style, 'audience');
+  assert.equal(payload.options.font_size, 44);
+
+  editor.fields.style.value = 'musician';
+  editor.fields.style.dispatchEvent(new FakeEvent('change'));
+  assert.equal(editor.style, 'musician');
+  assert.equal(editor.options.font_size, 28);
+  assert.equal(editor.fields.font_size.value, '28');
+});
+
+test('loading an audience deck guesses 60px for short lyrics and keeps an existing custom size', () => {
+  const { editor } = makeEditor();
+  const audienceSong = makeSong();
+  audienceSong.style = 'audience';
+  editor.setSongData(audienceSong);
+  assert.equal(editor.style, 'audience');
+  assert.equal(editor.options.font_size, 60);
+  assert.equal(editor.fields.font_size.value, '60');
+
+  editor.setDisplayOptions({ font_size: 44 });
+  assert.equal(editor.options.font_size, 44);
+  assert.equal(editor.fields.font_size.value, '44');
+  editor.setSongData(audienceSong);
+  assert.equal(editor.options.font_size, 44);
+});
+
+test('audience style guesses font size from the longest lyric line', async () => {
+  const { editor, fetchCalls, timers } = makeEditor();
+  const song = makeSong();
+  song.sections['Verse 1'].lines = [
+    {
+      text: 'This is a much longer lyric line that should fit on one line',
+      chords: [],
+    },
+  ];
+  editor.setSongData(song);
+
+  editor.fields.style.value = 'audience';
+  editor.fields.style.dispatchEvent(new FakeEvent('change'));
+  assert.equal(editor.style, 'audience');
+  assert.ok(editor.options.font_size >= 16 && editor.options.font_size < 60);
+  assert.equal(
+    editor.fields.font_size.value,
+    String(editor.options.font_size),
+  );
+  await timers.runOnlyTimer();
+  assert.equal(fetchCalls.length, 1);
+  const payload = JSON.parse(fetchCalls[0].init.body);
+  assert.equal(payload.options.font_size, editor.options.font_size);
+});
+
+test('audience font guess uses glyph widths, aspect ratio, and chordpro text', () => {
+  const normal = {
+    sections: {
+      'Verse 1': {
+        lines: [
+          {
+            text: 'This is a much longer lyric line that should fit on one line',
+            chords: [],
+          },
+        ],
+      },
+    },
+  };
+  const wide = {
+    sections: { 'Verse 1': { lines: [{ text: 'W'.repeat(30), chords: [] }] } },
+  };
+  const chordpro = {
+    sections: {
+      'Verse 1': {
+        lines: [{ chordpro: '[G]' + 'x'.repeat(60), chords: [] }],
+      },
+    },
+  };
+  const plain = {
+    sections: {
+      'Verse 1': { lines: [{ text: 'x'.repeat(60), chords: [] }] },
+    },
+  };
+
+  const normalSize = AudienceFont.guessFontSize(normal);
+  const wideSize = AudienceFont.guessFontSize(wide);
+  assert.equal(normalSize, 46);
+  assert.equal(wideSize, 40);
+  assert.equal(AudienceFont.guessFontSize(normal, '4:3'), 34);
+  assert.equal(
+    AudienceFont.guessFontSize(chordpro),
+    AudienceFont.guessFontSize(plain),
+  );
+
+  const withUnused = {
+    sections: {
+      ...normal.sections,
+      Unused: { lines: [{ text: 'W'.repeat(80), chords: [] }] },
+    },
+    arrangement: ['Verse 1'],
+  };
+  assert.equal(AudienceFont.guessFontSize(withUnused), normalSize);
+
+  const mixed = {
+    sections: {
+      'Verse 1': {
+        lines: [{ text: '', chordpro: '[G]' + 'x'.repeat(60), chords: [] }],
+      },
+    },
+  };
+  assert.equal(
+    AudienceFont.guessFontSize(mixed),
+    AudienceFont.guessFontSize(plain),
+  );
+});
+
+test('audience editor keeps explicit preview font size on first load', () => {
+  const { editor } = makeEditor({
+    style: 'audience',
+    previewOptions: { font_size: 22 },
+  });
+  const song = makeSong();
+  song.style = 'audience';
+  editor.setSongData(song);
+  assert.equal(editor.options.font_size, 22);
+  assert.equal(editor.fields.font_size.value, '22');
+  assert.equal(editor.isFontSizeGuessed(), false);
+});
+
+test('audience editor keeps explicit preview font size when first song switches style', () => {
+  const { editor } = makeEditor({
+    previewOptions: { font_size: 22 },
+  });
+  const song = makeSong();
+  song.style = 'audience';
+  editor.setSongData(song);
+  assert.equal(editor.options.font_size, 22);
+  assert.equal(editor.isFontSizeGuessed(), false);
+});
+
+test('manual font size edit clears guess state even with the same value', () => {
+  const { editor } = makeEditor();
+  const song = makeSong();
+  song.style = 'audience';
+  song.sections['Verse 1'].lines = [
+    {
+      text: 'This is a much longer lyric line that should fit on one line',
+      chords: [],
+    },
+  ];
+  editor.setSongData(song);
+  assert.equal(editor.isFontSizeGuessed(), true);
+  editor.fields.font_size.value = String(editor.options.font_size);
+  editor.fields.font_size.dispatchEvent(new FakeEvent('input'));
+  assert.equal(editor.isFontSizeGuessed(), false);
+});
+
+test('audience editor guesses with the configured aspect ratio', () => {
+  const { editor } = makeEditor({
+    previewOptions: { aspect_ratio: '4:3' },
+  });
+  const song = makeSong();
+  song.style = 'audience';
+  song.sections['Verse 1'].lines = [
+    {
+      text: 'This is a much longer lyric line that should fit on one line',
+      chords: [],
+    },
+  ];
+  editor.setSongData(song);
+  assert.equal(editor.options.font_size, 34);
 });

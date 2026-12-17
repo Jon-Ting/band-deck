@@ -62,6 +62,32 @@ Chords are space-padded so they align directly above the syllable they apply to.
 
 ---
 
+## Scripture Markup
+
+Wrap scripture text in double curly brackets in lyric lines and in ChordPro input:
+
+```
+For {{God}} so loved the world
+[G]For {{God}} so [C]loved
+```
+
+Double brackets are used because square brackets already mark chords. A pair must be on the same line. Parsed lines keep the visible `text` (without brackets), positioned `chords`, and an optional `scriptures` list of character ranges:
+
+```yaml
+lines:
+  - text: For God so loved
+    chords:
+      - chord: G
+        position: 0
+    scriptures:
+      - start: 4
+        end: 7
+```
+
+`start` is inclusive and `end` is exclusive. Each range must be non-empty and stay inside `text`; overlapping or adjacent ranges merge into one styled block. Empty `scriptures` lists are omitted when the song is saved. Transposition and deletes/updates keep the ranges. In slides, each range renders as `<span class="scripture">`, and the ChordPro editor shows it again as `{{...}}`. In aligned chord and lyric rows without inline chords, chord columns count only the visible lyric characters; do not add spaces for the `{{` and `}}` markers.
+
+---
+
 ## Slide Splits and Practice Notes
 
 A blank `ChordProLine` inside `sections.<name>.lines` marks a slide break. The section then renders as multiple slides, labelled `Section (1 of 2)`, `Section (2 of 2)`, and so on. Blank lines at the start or end are ignored, and consecutive blank lines act as one break.

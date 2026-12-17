@@ -13,7 +13,8 @@ def parse_free_text_request(text: str) -> dict[str, Any]:
     """Extract simple request fields from text without AI.
 
     Handles common forms such as:
-    - ``Make a practice deck for Amazing Grace in G``
+    - ``Make a musician deck for Amazing Grace in G``
+    - ``Make an audience deck for Amazing Grace in G``
     - ``Amazing Grace by Traditional in G``
     - ``Amazing Grace``
 
@@ -28,7 +29,7 @@ def parse_free_text_request(text: str) -> dict[str, Any]:
     lower = cleaned.lower()
     parsed: dict[str, Any] = {}
 
-    for style in ("practice", "performance", "simple"):
+    for style in ("musician", "audience"):
         if re.search(rf"\b{style}\b", lower):
             parsed["style"] = style
             break
@@ -45,7 +46,7 @@ def parse_free_text_request(text: str) -> dict[str, Any]:
     body = re.sub(
         r"(?i)^(?:please\s+)?(?:make|create|build|generate|give\s+me)\s+"
         r"(?:me\s+)?(?:a\s+|an\s+)?"
-        r"(?:(?:practice|performance|simple)\s+)?"
+        r"(?:(?:musician|audience|yaml|marp|html)\s+)*"
         r"(?:slide\s+deck|deck|slides?)\s+"
         r"(?:for\s+)?",
         "",
@@ -62,6 +63,14 @@ def parse_free_text_request(text: str) -> dict[str, Any]:
             "",
             body,
         ).strip()
+
+    output_word = r"(?:yaml|marp|html)"
+    body = re.sub(
+        rf"(?i)\s+(?:with|as|in)\s+{output_word}"
+        rf"(?:\s*(?:,|/|\band\b)\s*{output_word})*\s*$",
+        "",
+        body,
+    ).strip()
 
     key_match = re.match(rf"(?i)^(.+?)\s+in\s+({KEY_PATTERN})\s*$", body)
     if not key_match:

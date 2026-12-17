@@ -3,6 +3,7 @@
 import subprocess
 from pathlib import Path
 
+import pytest
 from flask import Flask
 
 from src.routes.api import api_bp
@@ -60,7 +61,7 @@ def test_preview_endpoint_returns_rendered_html_warnings_and_slide_count(monkeyp
 
     response = make_client().post(
         "/api/preview",
-        json={"song": make_song_payload(), "style": "practice"},
+        json={"song": make_song_payload(), "style": "musician"},
     )
 
     assert response.status_code == 200
@@ -72,7 +73,7 @@ def test_preview_endpoint_returns_rendered_html_warnings_and_slide_count(monkeyp
     assert payload["slide_count"] == 3
 
 
-def test_preview_uses_unknown_when_keys_are_missing(monkeypatch):
+def test_preview_guesses_target_key_when_keys_are_missing(monkeypatch):
     def fake_run(cmd, **kwargs):
         output_path = Path(cmd[cmd.index("-o") + 1])
         markdown = Path(cmd[1]).read_text(encoding="utf-8")
@@ -88,12 +89,13 @@ def test_preview_uses_unknown_when_keys_are_missing(monkeypatch):
 
     response = make_client().post(
         "/api/preview",
-        json={"song": song, "style": "practice"},
+        json={"song": song, "style": "musician"},
     )
 
     assert response.status_code == 200
     payload = response.get_json()
-    assert '<span>Key: unknown</span>' in payload["marp_markdown"]
+    assert '<span>Display Key: D (guessed)</span>' in payload["marp_markdown"]
+    assert '<span>Target Key: unknown</span>' in payload["marp_markdown"]
 
 
 def test_preview_endpoint_counts_blank_line_split_slides(monkeypatch):
@@ -117,7 +119,7 @@ def test_preview_endpoint_counts_blank_line_split_slides(monkeypatch):
 
     response = make_client().post(
         "/api/preview",
-        json={"song": song, "style": "practice"},
+        json={"song": song, "style": "musician"},
     )
 
     assert response.status_code == 200
@@ -140,7 +142,7 @@ def test_preview_endpoint_warns_about_missing_arrangement_sections(monkeypatch):
 
     response = make_client().post(
         "/api/preview",
-        json={"song": song, "style": "practice"},
+        json={"song": song, "style": "musician"},
     )
 
     assert response.status_code == 200
@@ -150,7 +152,7 @@ def test_preview_endpoint_warns_about_missing_arrangement_sections(monkeypatch):
 
 
 def test_preview_endpoint_rejects_missing_song_payload():
-    response = make_client().post("/api/preview", json={"style": "practice"})
+    response = make_client().post("/api/preview", json={"style": "musician"})
 
     assert response.status_code == 400
     assert response.get_json()["error"] == "Song data is required"
@@ -176,7 +178,7 @@ def test_preview_endpoint_injects_body_background_override(monkeypatch):
 
     response = make_client().post(
         "/api/preview",
-        json={"song": make_song_payload(), "style": "practice"},
+        json={"song": make_song_payload(), "style": "musician"},
     )
 
     assert response.status_code == 200
@@ -210,14 +212,14 @@ def test_preview_endpoint_body_background_override_is_idempotent(monkeypatch):
 
     response = make_client().post(
         "/api/preview",
-        json={"song": make_song_payload(), "style": "practice"},
+        json={"song": make_song_payload(), "style": "musician"},
     )
     assert response.status_code == 200
     html = response.get_json()["html_content"]
 
     response2 = make_client().post(
         "/api/preview",
-        json={"song": make_song_payload(), "style": "practice"},
+        json={"song": make_song_payload(), "style": "musician"},
     )
     assert response2.status_code == 200
     html2 = response2.get_json()["html_content"]
@@ -243,7 +245,7 @@ def test_regenerate_endpoint_returns_updated_html_warnings_and_slide_count(monke
 
     response = make_client().post(
         "/api/regenerate",
-        json={"song": edited_song, "style": "practice"},
+        json={"song": edited_song, "style": "musician"},
     )
 
     assert response.status_code == 200
@@ -275,7 +277,7 @@ def test_regenerate_endpoint_rejects_schema_invalid_modified_yaml(monkeypatch):
 
     response = make_client().post(
         "/api/regenerate",
-        json={"song": song, "style": "practice"},
+        json={"song": song, "style": "musician"},
     )
 
     assert response.status_code == 400
@@ -283,3 +285,120 @@ def test_regenerate_endpoint_rejects_schema_invalid_modified_yaml(monkeypatch):
     assert payload["error"] == "Invalid song YAML"
     assert payload["validation"]["valid"] is False
     assert any("target_key" in error["path"] for error in payload["validation"]["errors"])
+
+
+def _mock_marp_output(monkeypatch):
+    def fake_run(cmd, **kwargs):
+        output_path = Path(cmd[cmd.index("-o") + 1])
+        markdown = Path(cmd[1]).read_text(encoding="utf-8")
+        output_path.write_text(
+            f"<html><body><pre>{markdown}</pre></body></html>",
+            encoding="utf-8",
+        )
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+
+def test_preview_endpoint_renders_structured_scripture_spans(monkeypatch):
+    _mock_marp_output(monkeypatch)
+    song = make_song_payload()
+    song["sections"]["Verse 1"]["lines"] = [
+        {
+            "text": "For God so loved",
+            "chords": [],
+            "scriptures": [{"start": 4, "end": 7}],
+        }
+    ]
+
+    response = make_client().post(
+        "/api/preview",
+        json={"song": song, "style": "musician"},
+    )
+
+    assert response.status_code == 200
+    markdown = response.get_json()["marp_markdown"]
+    assert (
+        '<span class="lyric">For <span class="scripture">God</span> so loved</span>'
+        in markdown
+    )
+
+
+def test_regenerate_endpoint_accepts_chordpro_scripture_markup(monkeypatch):
+    _mock_marp_output(monkeypatch)
+    song = make_song_payload()
+    song["sections"]["Verse 1"]["lines"] = [
+        {"chordpro": "[D]For {{God}} so loved"}
+    ]
+
+    response = make_client().post(
+        "/api/regenerate",
+        json={"song": song, "style": "musician"},
+    )
+
+    assert response.status_code == 200
+    markdown = response.get_json()["marp_markdown"]
+    assert (
+        '<div class="chord-row"><span class="chord">D</span></div>'
+        in markdown
+    )
+    assert '<span class="scripture">God</span>' in markdown
+    assert "{{God}}" not in markdown
+
+
+def test_regenerate_endpoint_rejects_negative_scripture_position(monkeypatch):
+    def fail_if_rendered(cmd, **kwargs):
+        raise AssertionError("Invalid song YAML should not be rendered")
+
+    monkeypatch.setattr(subprocess, "run", fail_if_rendered)
+    song = make_song_payload()
+    song["sections"]["Verse 1"]["lines"] = [
+        {
+            "text": "For God so loved",
+            "chords": [],
+            "scriptures": [{"start": -1, "end": 3}],
+        }
+    ]
+
+    response = make_client().post(
+        "/api/regenerate",
+        json={"song": song, "style": "musician"},
+    )
+
+    assert response.status_code == 400
+    payload = response.get_json()
+    assert payload["error"] == "Invalid song YAML"
+    assert any("scriptures" in error["path"] for error in payload["validation"]["errors"])
+
+
+@pytest.mark.parametrize(
+    "span",
+    [
+        {"start": 5, "end": 2},
+        {"start": 0, "end": 0},
+        {"start": 0, "end": 99},
+    ],
+)
+def test_regenerate_endpoint_rejects_invalid_scripture_ranges(monkeypatch, span):
+    def fail_if_rendered(cmd, **kwargs):
+        raise AssertionError("Invalid song YAML should not be rendered")
+
+    monkeypatch.setattr(subprocess, "run", fail_if_rendered)
+    song = make_song_payload()
+    song["sections"]["Verse 1"]["lines"] = [
+        {
+            "text": "For God so loved",
+            "chords": [],
+            "scriptures": [span],
+        }
+    ]
+
+    response = make_client().post(
+        "/api/regenerate",
+        json={"song": song, "style": "musician"},
+    )
+
+    assert response.status_code == 400
+    payload = response.get_json()
+    assert payload["error"] == "Invalid song YAML"
+    assert any("scriptures" in error["path"] for error in payload["validation"]["errors"])

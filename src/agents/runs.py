@@ -9,9 +9,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from src.utils.data_paths import get_data_dir
 
-ROOT_DIR = Path(__file__).resolve().parent.parent.parent
-RUNS_DIR = ROOT_DIR / "data" / "runs"
+
+RUNS_DIR = get_data_dir() / "runs"
 RUN_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 

@@ -2,7 +2,9 @@
 
 Flask app — scrapes internet, transposes chords, generates HTML/Marp/YAML slide decks. See `docs/` for architecture, API reference, and data model.
 
-**Start server:** `uv run python src/main.py` (port 5000)
+**Start server:** `uv run python src/main.py` (port 5000; set `FLASK_DEBUG=1` for auto-reload)
+
+**Deploy:** Docker image runs gunicorn on `$PORT` with Node 20, Marp CLI, `/app/data` volume support, and HTTP Basic auth. See `docs/DEPLOYMENT.md`.
 
 ## Data Flow
 
@@ -48,7 +50,9 @@ Search → chordpro_parser → SongYAML → marp_generator → html_renderer →
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/search` | Scrape; params: `song`, `artist`, `key` |
-| `GET` | `/health` | Marp CLI status + storage stats |
+| `GET` | `/health` | Marp CLI status + storage stats (auth required when password is set) |
+| `GET` | `/healthz` | Unauthenticated liveness probe |
+| `GET` | `/support` | Donation appeal settings for the web UI (default Ko-fi link) |
 | `POST` | `/generate_yaml` | Raw chart data → SongYAML |
 | `POST` | `/preview` | SongYAML → rendered HTML |
 | `POST` | `/regenerate` | Edited SongYAML → re-rendered HTML |
@@ -71,4 +75,5 @@ Search → chordpro_parser → SongYAML → marp_generator → html_renderer →
 - Song title: prefer `search_name` (user input) over `title` (scraped).
 - Business logic in `src/utils/` only; route handlers are thin wrappers.
 - Save formats: `{yaml, marp, html}` always; `{pdf, pptx}` are opt-in (generated via Marp CLI; PPTX requires Marp Core v3+ to support `--pptx`).
-- `data/saved_slides/`, `data/runs/`, and `data/exports/` are runtime data — never commit their contents.
+- `data/saved_slides/`, `data/runs/`, and `data/exports/` are runtime data — never commit their contents. `BAND_DECK_DATA_DIR` moves this data root (Docker uses `/app/data`).
+- `src/auth.py` adds optional HTTP Basic auth via `BAND_DECK_PASSWORD`; the Docker entrypoint sets `BAND_DECK_REQUIRE_AUTH=1` so startup fails if the password is missing.

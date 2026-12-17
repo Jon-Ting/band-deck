@@ -9,7 +9,14 @@ from typing import Any
 import requests
 
 from src.utils.chord_parser import get_semitone_shift, transpose_chord_string
-from src.utils.chordpro_parser import parse_chordpro
+from src.utils.chordpro_parser import parse_chordpro, reconstruct_scripture_markup
+from src.utils.song_matching import (
+    artist_matches,
+    is_generic_artist,
+    query_title,
+    title_matches,
+)
+from src.utils.yaml_converter import infer_original_key_for_target
 
 
 logger = logging.getLogger(__name__)
@@ -17,22 +24,6 @@ logger = logging.getLogger(__name__)
 API_BASE = "https://api.churchapps.org/commons"
 SITE_BASE = "https://worshipcommons.org/songs"
 TIMEOUT_SECONDS = 15
-GENERIC_ARTISTS = {
-    "anonymous",
-    "folk",
-    "public domain",
-    "traditional",
-    "traditional hymn",
-    "unknown",
-    "various",
-}
-
-
-def _normalize(value: Any) -> str:
-    """Normalise a title or artist for a case- and punctuation-insensitive match."""
-    text = str(value or "").lower().replace("\u2019", "'")
-    text = re.sub(r"[^a-z0-9]+", " ", text)
-    return " ".join(text.split())
 
 
 def _render_chordpro_line(
@@ -44,7 +35,7 @@ def _render_chordpro_line(
     """Convert one ChordPro line into aligned chord and lyric rows."""
     parsed = parse_chordpro(raw_line)
     chords = sorted(parsed.chords, key=lambda item: item.position)
-    lyric_line = parsed.text.rstrip()
+    lyric_line = reconstruct_scripture_markup(parsed.text, parsed.scriptures).rstrip()
 
     if not chords:
         return [lyric_line] if lyric_line.strip() else []
@@ -123,29 +114,24 @@ def _pick_candidate(
     artist: str,
 ) -> dict[str, Any] | None:
     """Pick an exact title match, and filter by artist when one is given."""
-    wanted_title = _normalize(song_name)
-    wanted_artist = _normalize(artist)
-    ignore_artist = wanted_artist in ("", *GENERIC_ARTISTS)
-
     exact_matches = [
         candidate
         for candidate in candidates
         if isinstance(candidate, dict)
-        and _normalize(candidate.get("title")) == wanted_title
+        and title_matches(candidate.get("title"), song_name)
     ]
     if not exact_matches:
         return None
 
-    if not ignore_artist:
-        artist_matches = [
+    if not is_generic_artist(artist):
+        matching_artists = [
             candidate
             for candidate in exact_matches
-            if wanted_artist in _normalize(candidate.get("writer"))
-            or _normalize(candidate.get("writer")) in wanted_artist
+            if artist_matches(artist, candidate.get("writer"))
         ]
-        if not artist_matches:
+        if not matching_artists:
             return None
-        return artist_matches[0]
+        return matching_artists[0]
     return exact_matches[0]
 
 
@@ -162,7 +148,7 @@ def search_worship_commons(
     try:
         response = requests.get(
             f"{API_BASE}/songs",
-            params={"q": song_name},
+            params={"q": query_title(song_name)},
             headers={"User-Agent": "Band-Deck/1.0"},
             timeout=TIMEOUT_SECONDS,
         )
@@ -199,6 +185,9 @@ def search_worship_commons(
         )
         if not content.strip():
             return None
+        original_key, content = infer_original_key_for_target(
+            content, original_key, target_key
+        )
 
         writer = str(
             detail.get("writer") or candidate.get("writer") or artist or ""

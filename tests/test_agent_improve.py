@@ -323,7 +323,7 @@ def test_arrangement_agent_rejects_invalid_ai_order():
 def test_review_agent_adds_fix_notes_without_changing_verdict():
     song = _song_fixture()
     song.sections["Verse 1"].lines[0].chords[0] = ChordPosition("H", 0)
-    state = {"request": {"style": "practice"}, "song": song}
+    state = {"request": {"style": "musician"}, "song": song}
 
     plain = ReviewAgent().validate(state)
     plain_validation = plain.data["validation"]
@@ -349,7 +349,7 @@ def test_review_agent_adds_fix_notes_without_changing_verdict():
 
 
 def test_review_agent_falls_back_when_ai_notes_fail():
-    state = {"request": {"style": "practice"}, "song": _song_fixture()}
+    state = {"request": {"style": "musician"}, "song": _song_fixture()}
 
     failing = ReviewAgent(FakeProvider(fail_on="deck-validate")).validate(state)
     assert failing.source == "deterministic-fallback"
@@ -413,7 +413,7 @@ def test_deck_fix_restores_unknown_target_key_from_original():
     song = _song_fixture()
     song.target_key = "unknown"
     validation = execute_skill(
-        "deck-validate", {"request": {"style": "practice"}, "song": song}
+        "deck-validate", {"request": {"style": "musician"}, "song": song}
     ).data["validation"]
     assert any(
         "target key is unknown" in warning.lower()
@@ -423,7 +423,7 @@ def test_deck_fix_restores_unknown_target_key_from_original():
     propose = execute_skill(
         "deck-fix",
         {
-            "request": {"style": "practice"},
+            "request": {"style": "musician"},
             "song": song,
             "validation": validation,
         },
@@ -437,12 +437,12 @@ def test_deck_fix_restores_unknown_target_key_from_original():
 def test_deck_fix_proposes_and_applies_only_validated_fixes():
     song = _broken_song()
     validation = execute_skill(
-        "deck-validate", {"request": {"style": "practice"}, "song": song}
+        "deck-validate", {"request": {"style": "musician"}, "song": song}
     ).data["validation"]
     propose = execute_skill(
         "deck-fix",
         {
-            "request": {"style": "practice"},
+            "request": {"style": "musician"},
             "song": song,
             "validation": validation,
         },
@@ -456,7 +456,7 @@ def test_deck_fix_proposes_and_applies_only_validated_fixes():
     applied = execute_skill(
         "deck-fix",
         {
-            "request": {"style": "practice"},
+            "request": {"style": "musician"},
             "song": song,
             "validation": validation,
             "fixes": propose.data["fixes"],
@@ -466,7 +466,7 @@ def test_deck_fix_proposes_and_applies_only_validated_fixes():
     assert applied.ok is True
     updated = applied.data["song"]
     assert updated.arrangement == ["Verse 1", "Chorus"]
-    assert applied.data["style"] == "simple"
+    assert applied.data["style"] == "audience"
     assert all(entry["applied"] for entry in applied.data["applied_fixes"])
     assert applied.data["validation"]["errors"] == []
     checks = {check["name"]: check["passed"] for check in applied.checks}
@@ -489,7 +489,7 @@ def test_deck_fix_skips_forged_or_harmful_fixes():
             "id": "fix-y",
             "kind": "style-switch",
             "description": "Downgrade capacity.",
-            "changes": {"style": "practice"},
+            "changes": {"style": "musician"},
         },
         {
             "id": "fix-z",
@@ -501,7 +501,7 @@ def test_deck_fix_skips_forged_or_harmful_fixes():
     result = execute_skill(
         "deck-fix",
         {
-            "request": {"style": "practice"},
+            "request": {"style": "musician"},
             "song": song,
             "validation": {"errors": [], "warnings": [], "overflow": []},
             "fixes": forged,
@@ -511,7 +511,7 @@ def test_deck_fix_skips_forged_or_harmful_fixes():
     assert result.ok is True
     updated = result.data["song"]
     assert updated.arrangement == ["Verse 1", "Missing", "Chorus"]
-    assert result.data["style"] == "practice"
+    assert result.data["style"] == "musician"
     assert all(not entry["applied"] for entry in result.data["applied_fixes"])
     lyrics = [line.text for line in updated.sections["Verse 1"].lines]
     assert "rewritten" not in lyrics
@@ -530,7 +530,7 @@ def test_g2_plan_lists_validate_fix_and_build_steps(monkeypatch, tmp_path):
     _patch_runs(monkeypatch, tmp_path)
     payload = make_client().post(
         "/api/agent/plan",
-        json={"goal": "G2", "request": {"song": _g2_song_dict(), "style": "practice"}},
+        json={"goal": "G2", "request": {"song": _g2_song_dict(), "style": "musician"}},
     ).get_json()
 
     assert payload["status"] == "planned"
@@ -542,7 +542,7 @@ def test_g2_plan_lists_validate_fix_and_build_steps(monkeypatch, tmp_path):
         "deck-build",
     ]
     assert payload["steps"][2]["requires_approval"] is True
-    assert payload["request"]["style"] == "practice"
+    assert payload["request"]["style"] == "musician"
 
     missing = make_client().post(
         "/api/agent/plan", json={"goal": "fix a deck"}
@@ -566,7 +566,7 @@ def test_g2_run_stops_for_approval_and_approve_applies_fixes(monkeypatch, tmp_pa
 
     run = client.post(
         "/api/agent/runs",
-        json={"goal": "G2", "request": {"song": _g2_song_dict(), "style": "practice"}},
+        json={"goal": "G2", "request": {"song": _g2_song_dict(), "style": "musician"}},
     ).get_json()
 
     assert run["status"] == "awaiting_approval"
@@ -588,7 +588,7 @@ def test_g2_run_stops_for_approval_and_approve_applies_fixes(monkeypatch, tmp_pa
     payload = approved.get_json()
     assert payload["status"] == "completed"
     assert payload["artefacts"]["song_yaml"]["arrangement"] == ["Verse 1", "Chorus"]
-    assert payload["artefacts"]["style"] == "simple"
+    assert payload["artefacts"]["style"] == "audience"
     assert payload["artefacts"]["validation"]["is_valid"] is True
     assert payload["artefacts"]["validation"]["errors"] == []
     assert payload["artefacts"]["html_content"].startswith("<html>")
@@ -624,7 +624,7 @@ def test_g2_approval_updates_saved_slide_when_slide_id_given(monkeypatch, tmp_pa
 
     run = client.post(
         "/api/agent/runs",
-        json={"goal": "G2", "request": {"slide_id": "slide-1", "style": "practice"}},
+        json={"goal": "G2", "request": {"slide_id": "slide-1", "style": "musician"}},
     ).get_json()
     assert run["status"] == "awaiting_approval"
     assert run["artefacts"]["fixes"] == []

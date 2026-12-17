@@ -1,6 +1,6 @@
 # 🔌 Band-Deck API Reference
 
-All endpoints are registered under the `/api/` prefix and are rate-limited to approximately **10 requests/minute per IP** (one request per 5 seconds).
+All endpoints are registered under the `/api/` prefix. Rate limiting is disabled. When `BAND_DECK_PASSWORD` is set, every `/api/` endpoint requires HTTP Basic authentication (username `BAND_DECK_USERNAME`, default `band`). `GET /healthz` is the unauthenticated health probe.
 
 ---
 
@@ -8,14 +8,14 @@ All endpoints are registered under the `/api/` prefix and are rate-limited to ap
 
 ### `GET /api/search`
 
-Search for a song and return structured lyrics/chords. The app tries Worship Together first, then WorshipCommons when no page is found. WorshipCommons matches the title exactly, so a different song is not substituted.
+Search for a song and return structured lyrics/chords. The app routes the search by artist: CityAlight, Sovereign Grace Music, and Emu Music aliases try Ultimate Guitar public chord charts first (with official lyrics-only fallback for CityAlight and Emu when no public chart exists, and official Sovereign Grace Music charts last for Sovereign Grace Music); empty or generic artist labels such as `Traditional`, `Mission Praise`, or `Believer's Hymnbook` try WorshipChordBook and Hymnal.net hymn chords first, then WorshipCommons, then Worship Together, then Ultimate Guitar, and use Lyrics Hymn lyrics last; other explicit artists keep Worship Together then WorshipCommons first, with Ultimate Guitar and hymns as fallbacks. Worship Together also uses its public site search for generic or empty artists when the direct URL fails. All sources match the title exactly (a trailing parenthetical subtitle on a numbered title is ignored), so a different song is not substituted. `&` and `and` are treated the same in titles and search queries. `source_name` reports which source matched (for example `Worship Together`, `WorshipCommons`, `Ultimate Guitar`, `WorshipChordBook`, `Hymnal.net`, `Lyrics Hymn`, `CityAlight`, `Emu Music`, or `Sovereign Grace Music`).
 
 **Query Parameters**
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|
 | `song` | ✅ | Song name (e.g. `Amazing Grace`) |
-| `artist` | ❌ | Artist name (improves URL matching, e.g. `Bethel`) |
+| `artist` | ❌ | Artist name or hymnbook label (e.g. `Bethel`, `City Alight`, `Mission Praise`) |
 | `key` | ❌ | Target key for transposition (e.g. `G`, `F#`, `Bb`) |
 
 **Example**
@@ -29,13 +29,15 @@ curl "http://localhost:5000/api/search?song=Amazing%20Grace&artist=Traditional&k
   "title": "Amazing Grace",
   "search_name": "Amazing Grace",
   "artist": "Traditional",
-  "content": "Verse 1\nG          Em\nI love You Lord\n...",
-  "source_url": "https://worshipcommons.org/songs/YxPfAFYWOaG/",
-  "source_name": "WorshipCommons",
+  "content": "Verse 1\nG       G7         C         G\nAmazing grace, how sweet the sound\n...",
+  "source_url": "https://worshipchordbook.com/hymns/amazing-grace",
+  "source_name": "WorshipChordBook",
   "original_key": "G",
   "key": "G"
 }
 ```
+
+The response key `key` is present when a target key is requested. Official lyrics-only fallbacks (CityAlight and Emu Music) have no chords or key, so they return `original_key: null`. Some sources also include `license_number` when a CCLI number is found.
 
 **Error Responses**
 
@@ -54,7 +56,7 @@ Render the song currently in the editor as a downloadable file. `format` is one 
 ```json
 {
   "song": { "title": "Amazing Grace", "authors": ["Traditional"], "target_key": "G", "sections": {}, "arrangement": [] },
-  "style": "practice"
+  "style": "musician"
 }
 ```
 
@@ -207,6 +209,24 @@ curl -X POST "http://localhost:5000/api/clear_temp_files"
 
 ---
 
+### `GET /api/support`
+
+Report whether the donation appeal is enabled and the settings the web UI uses. This endpoint reads environment variables only. `BAND_DECK_DONATE_URL` defaults to `https://ko-fi.com/jonting`. The web UI uses these settings for the footer card, the header Support link, and the small reminder after a successful download or save.
+
+**Success Response** `200 OK` (example with `BAND_DECK_COST_NOTE` set; the default response has `"cost_note": ""`)
+```json
+{
+  "enabled": true,
+  "url": "https://ko-fi.com/jonting",
+  "button_label": "Support Band-Deck",
+  "cost_note": "about $5 per month for hosting"
+}
+```
+
+`enabled` is `true` when the donation URL is a valid `http(s)` URL. The default is `https://ko-fi.com/jonting`. Set `BAND_DECK_DONATE_URL` to another URL to change it, or to an empty or invalid value to hide the appeal; when the appeal is off, `url` is `""`. `button_label` defaults to `Support Band-Deck` and comes from `BAND_DECK_DONATE_LABEL`. `cost_note` comes from `BAND_DECK_COST_NOTE` and is `""` when unset. No payment data is accepted or handled by the app.
+
+---
+
 ### `GET /api/ai/status`
 
 Report whether optional AI assistance is available for the current server configuration. This endpoint checks environment settings only. It does not call the AI provider.
@@ -239,7 +259,7 @@ Build a plan for one goal and write a run record to `data/runs/<run_id>.json`. T
     "song": "Amazing Grace",
     "artist": "Traditional",
     "key": "G",
-    "style": "practice",
+    "style": "musician",
     "outputs": ["yaml", "marp", "html"]
   }
 }
@@ -249,9 +269,9 @@ Build a plan for one goal and write a run record to `data/runs/<run_id>.json`. T
 - Use `G3` (also `build a set` or `setlist`) to build a set from saved slides. A G3 request needs `request.slide_ids` (ordered saved slide ids) or `request.songs` (saved song titles, or a comma-separated string). Free text such as `Build a set with Amazing Grace and Holy Holy Holy` is parsed deterministically. Set `suggest_order: true` (or write `suggest an order`) to let AI propose the order when available; the order must be a full permutation of the resolved slides. An unknown or unclear song returns `status: "needs_input"`.
 - Use `G4` (also `check sources and rights`) to review sources and rights. A G4 request needs `request.song` / `request.song_yaml` (an open deck), `request.slide_id`, `request.slide_ids`, or `request.songs`. Free text such as `Check sources and rights for Amazing Grace` is parsed deterministically.
 - `mode` is optional and defaults to `BAND_DECK_AI_MODE` (`off` when unset). `assist` and `agent` use the AI provider when `BAND_DECK_AI_BASE_URL`, `BAND_DECK_AI_API_KEY`, and `BAND_DECK_AI_MODEL` are set. `assist` and `agent` are aliases today: both use the same fixed steps, AI roles, checks, limits, and approval gates. The model does not choose or call tools. Without a provider, the request uses deterministic planning for all steps and sets `fallback_reason`. When a provider is set, a failed AI step falls back for that step only, and later AI steps still use the provider.
-- `request` accepts form fields at the top level as well. Either `song` or free text in `text` is required to produce a plan. Simple free text such as `Make a practice deck for Amazing Grace in G` is parsed deterministically when AI is off.
+- `request` accepts form fields at the top level as well. Either `song` or free text in `text` is required to produce a plan. Simple free text such as `Make a musician deck for Amazing Grace in G` is parsed deterministically when AI is off.
 - `suggest_arrangement: true` lets AI propose a section order when the user gives no order. The order is checked before it is used.
-- `style` is `practice`, `performance`, or `simple` (default `practice`).
+- `style` is `musician` or `audience` (default `musician`).
 - `outputs` defaults to `["yaml", "marp", "html"]`.
 
 **Success Response** `200 OK`
@@ -264,7 +284,7 @@ Build a plan for one goal and write a run record to `data/runs/<run_id>.json`. T
   "model": null,
   "prompt_version": null,
   "status": "planned",
-  "request": {"song": "Amazing Grace", "key": "G", "style": "practice", "outputs": ["yaml", "marp", "html"]},
+  "request": {"song": "Amazing Grace", "key": "G", "style": "musician", "outputs": ["yaml", "marp", "html"]},
   "questions": [],
   "fallback_reason": null,
   "steps": [
@@ -283,7 +303,7 @@ If a required field is missing or invalid, the response is still `200 OK` with `
 
 Plan and execute one G1-G4 goal. `assist` and `agent` currently run the same fixed pipeline and have the same behavior. In either mode with a configured AI provider, AI assists with request parsing, the song candidate check, metadata extraction (grounded in the matching source fields only), arrangement suggestions (only when asked), plain-language fix notes, and setlist order suggestions (only when asked). The model does not pick skills or call tools; the runtime picks the skill path from the goal. Every AI step falls back to deterministic code if the provider fails or the result fails a deterministic check, and a single failed step does not turn off AI for later steps. Side effects stop at the approval gate.
 
-A found song without a source URL, or an AI match check that returns `uncertain`, stops the run with `status: "needs_input"` and a question. Missing keys stay `unknown` across the app and agent layer and add review warnings or items; no module defaults a missing key to `C`. `/api/validate` reports these as warnings for missing or unknown original and target keys. Unsafe AI fix notes (for example, text that claims a licence is approved or says issues can be ignored) are rejected, and the deterministic fix notes are used.
+A found song without a source URL, or an AI match check that returns `uncertain`, stops the run with `status: "needs_input"` and a question. Missing keys stay `unknown` across the app and agent layer and add review warnings or items; no module defaults a missing key to `C`. The generated slide HTML guesses a missing or unknown target key from the first chord and shows `(guessed)` in the metadata bar. `/api/validate` reports these as warnings for missing or unknown original and target keys. Unsafe AI fix notes (for example, text that claims a licence is approved or says issues can be ignored) are rejected, and the deterministic fix notes are used.
 
 **Request Body** — same shape as `POST /api/agent/plan`.
 

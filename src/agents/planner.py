@@ -21,6 +21,7 @@ from src.agents.library_agent import (
 )
 from src.agents.runs import new_run_id, utc_now
 from src.agents.skills import SkillRegistry, build_default_registry
+from src.utils.marp_generator import normalize_style
 from src.utils.slide_storage import get_slide, list_slides
 
 
@@ -32,7 +33,6 @@ G3_GOAL = "G3"
 G3_DESCRIPTION = "Build a set from saved slides and compile one deck."
 G4_GOAL = "G4"
 G4_DESCRIPTION = "Check sources and rights for an open deck or saved slides."
-VALID_STYLES = ("practice", "performance", "simple")
 SUPPORTED_GOAL_ALIASES = {
     "g1",
     "make_deck",
@@ -352,9 +352,7 @@ def _build_g2_plan_record(
     source = raw_request or payload
     slide_id = source.get("slide_id")
     song_payload = source.get("song") if isinstance(source.get("song"), dict) else source.get("song_yaml")
-    style = str(source.get("style") or "practice").strip().lower()
-    if style not in VALID_STYLES:
-        style = "practice"
+    style = normalize_style(source.get("style"))
 
     request: dict[str, Any] = {"style": style}
     if slide_id not in (None, ""):

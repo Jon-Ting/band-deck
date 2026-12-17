@@ -139,11 +139,29 @@ def section_slide_count(
     return len(split_section_lines(section.lines, max_lines_per_slide))
 
 
-def song_slide_count(song: SongYAML, max_lines_per_slide: int | None = None) -> int:
-    """Return the total slide count, including the title slide."""
+def song_slide_count(
+    song: SongYAML,
+    max_lines_per_slide: int | None = None,
+    *,
+    lyrics_only: bool = False,
+) -> int:
+    """Return the total slide count, including the title slide.
+
+    When ``lyrics_only`` is true, parts without lyric text (chord-only
+    instrumental parts) do not produce a slide.
+    """
     count = 1
     for section_name in song.arrangement:
         section = song.sections.get(section_name)
-        if section is not None:
+        if section is None:
+            continue
+        if lyrics_only:
+            parts = split_section_lines(section.lines, max_lines_per_slide)
+            count += sum(
+                1
+                for part in parts
+                if any((line.text or "").strip() for line in part)
+            )
+        else:
             count += section_slide_count(section, max_lines_per_slide)
     return count

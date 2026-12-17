@@ -7,11 +7,15 @@ from hypothesis import given, settings, strategies as st
 from src.utils.chordpro_parser import (
     ChordPosition,
     ChordProLine,
+    ScriptureSpan,
     Token,
     TokenType,
     calculate_positions,
     parse_chordpro,
+    parse_scripture_text,
+    pretty_print_chordpro,
     reconstruct_brackets,
+    reconstruct_scripture_markup,
     tokenize_chordpro,
 )
 
@@ -397,11 +401,11 @@ class TestRoundTripProperty:
         max_size=8,
     ).filter(lambda s: s[0] in string.ascii_uppercase)
 
-    # Strategy: lyric text without brackets
+    # Strategy: lyric text without chord or scripture markup
     lyric_text = st.text(
         alphabet=st.characters(
             blacklist_categories=("Cs",),  # no surrogates
-            blacklist_characters="[]",
+            blacklist_characters="[]{}",
         ),
         min_size=0,
         max_size=200,
@@ -605,3 +609,95 @@ class TestPrettyPrintChordpro:
             '<span class="chord">D</span>God?'
         )
         assert result == expected
+
+
+class TestScriptureMarkup:
+    """Tests for ``{{scripture}}`` spans alongside chords."""
+
+    def test_tokenize_scripture_span(self):
+        result = tokenize_chordpro("For {{God}} so loved")
+
+        assert result == [
+            Token(TokenType.TEXT, "For "),
+            Token(TokenType.SCRIPTURE, "God"),
+            Token(TokenType.TEXT, " so loved"),
+        ]
+
+    def test_parse_chordpro_tracks_chords_and_scripture_spans(self):
+        result = parse_chordpro("[G]For {{God}} so [C]loved")
+
+        assert result.text == "For God so loved"
+        assert result.chords == [
+            ChordPosition(chord="G", position=0),
+            ChordPosition(chord="C", position=11),
+        ]
+        assert result.scriptures == [ScriptureSpan(start=4, end=7)]
+
+    def test_parse_chordpro_supports_chord_inside_scripture_span(self):
+        result = parse_chordpro("{{For [G]God}}")
+
+        assert result.text == "For God"
+        assert result.chords == [ChordPosition(chord="G", position=4)]
+        assert result.scriptures == [ScriptureSpan(start=0, end=7)]
+
+    def test_reconstruct_brackets_round_trips_scripture_spans(self):
+        original = "[G]For {{God}} so [C]loved"
+        parsed = parse_chordpro(original)
+        rebuilt = reconstruct_brackets(parsed)
+
+        assert rebuilt == original
+        assert parse_chordpro(rebuilt) == parsed
+
+    def test_reconstruct_merges_overlapping_and_duplicate_spans(self):
+        line = ChordProLine(
+            text="For God so loved",
+            chords=[ChordPosition("G", 0)],
+            scriptures=[
+                ScriptureSpan(0, 3),
+                ScriptureSpan(2, 7),
+                ScriptureSpan(4, 7),
+            ],
+        )
+
+        rebuilt = reconstruct_brackets(line)
+
+        assert rebuilt == "[G]{{For God}} so loved"
+        assert parse_chordpro(rebuilt).scriptures == [ScriptureSpan(0, 7)]
+        assert (
+            reconstruct_scripture_markup(
+                "For God so loved",
+                [ScriptureSpan(0, 3), ScriptureSpan(2, 7)],
+            )
+            == "{{For God}} so loved"
+        )
+
+    def test_unclosed_or_empty_scripture_markers_stay_literal(self):
+        assert parse_chordpro("Before {{after").text == "Before {{after"
+        assert parse_chordpro("Before {{after").scriptures == []
+        assert parse_chordpro("Empty {{}} text").text == "Empty {{}} text"
+        assert parse_chordpro("Empty {{}} text").scriptures == []
+
+    def test_parse_scripture_text_strips_markers(self):
+        text, spans = parse_scripture_text("For {{God}} so {{loved}}")
+
+        assert text == "For God so loved"
+        assert spans == [ScriptureSpan(4, 7), ScriptureSpan(11, 16)]
+
+    def test_pretty_print_html_styles_scripture_and_keeps_chords(self):
+        parsed = parse_chordpro("[G]For {{God}} so loved")
+        result = pretty_print_chordpro(parsed, "html")
+
+        assert result == (
+            '<span class="chord">G</span>For '
+            '<span class="scripture">God</span> so loved'
+        )
+
+    def test_scripture_html_escapes_and_clamps_spans(self):
+        line = ChordProLine(
+            text="Grace <b>",
+            chords=[],
+            scriptures=[ScriptureSpan(-5, 2), ScriptureSpan(2, 99)],
+        )
+        result = pretty_print_chordpro(line, "html")
+
+        assert result == '<span class="scripture">Grace &lt;b&gt;</span>'

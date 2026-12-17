@@ -4,7 +4,7 @@ import re
 
 from hypothesis import given, settings, strategies as st
 
-from src.utils.chordpro_parser import ChordPosition, ChordProLine
+from src.utils.chordpro_parser import ChordPosition, ChordProLine, ScriptureSpan
 from src.utils.search import (
     CHROMATIC_SCALE_FLATS,
     CHROMATIC_SCALE_SHARPS,
@@ -12,6 +12,7 @@ from src.utils.search import (
 )
 from src.utils.yaml_converter import (
     combine_chord_and_lyric_lines,
+    compute_capo,
     convert_to_yaml,
     infer_section_type,
     parse_sections_from_content,
@@ -46,6 +47,30 @@ def test_convert_to_yaml_preserves_metadata_and_prefers_search_name():
     assert result.bpm is None
     assert result.time_signature is None
     assert result.capo is None
+
+
+def test_compute_capo_uses_display_and_target_keys():
+    assert compute_capo("G", "G") is None
+    assert compute_capo("A", "D") == "5"
+    assert compute_capo("unknown", "D") is None
+
+
+def test_convert_to_yaml_keeps_display_key_chords_with_target_capo():
+    song_data = {
+        "title": "Capo Song",
+        "artist": "Writer",
+        "content": "Verse 1\n    A\nLine one",
+        "original_key": "D",
+        "key": "A",
+        "display_key": "A",
+    }
+
+    result = convert_to_yaml(song_data, target_key="D")
+
+    assert result.display_key == "A"
+    assert result.target_key == "D"
+    assert result.capo == "5"
+    assert result.sections["Verse 1"].lines[0].chords[0].chord == "A"
 
 
 def test_parse_sections_preserves_names_types_and_arrangement_order():
@@ -356,3 +381,42 @@ class TestTranspositionProperties:
                         f"Chord not transposed: '{orig.chord}' stayed '{transposed.chord}' "
                         f"for {from_key} → {to_key} ({semitones} semitones)"
                     )
+
+
+def test_parse_sections_preserves_scripture_spans_in_aligned_content():
+    content = "Verse 1\n    G      C\nFor {{God}} so loved"
+
+    sections = parse_sections_from_content(content)
+    line = sections["Verse 1"].lines[0]
+
+    assert line.text == "For God so loved"
+    assert line.scriptures == [ScriptureSpan(start=4, end=7)]
+    assert [(chord.chord, chord.position) for chord in line.chords] == [
+        ("G", 4),
+        ("C", 11),
+    ]
+
+
+def test_parse_sections_preserves_scripture_spans_without_chords():
+    content = "Verse 1\n{{John 3:16}}"
+
+    sections = parse_sections_from_content(content)
+    line = sections["Verse 1"].lines[0]
+
+    assert line.text == "John 3:16"
+    assert line.chords == []
+    assert line.scriptures == [ScriptureSpan(start=0, end=9)]
+
+
+def test_transpose_chordpro_lines_preserves_scripture_spans():
+    original = ChordProLine(
+        text="For God so loved",
+        chords=[ChordPosition("G", 0)],
+        scriptures=[ScriptureSpan(4, 7)],
+    )
+
+    result = transpose_chordpro_lines([original], from_key="G", to_key="A")
+
+    assert result[0].text == "For God so loved"
+    assert result[0].chords[0].chord == "A"
+    assert result[0].scriptures == [ScriptureSpan(4, 7)]

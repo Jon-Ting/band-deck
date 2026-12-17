@@ -104,6 +104,62 @@ def test_search_worship_commons_rejects_title_and_artist_mismatch(monkeypatch):
     assert search_worship_commons("Amazing Grace", "Chris Tomlin") is None
 
 
+def test_search_worship_commons_folds_ampersand_in_title_and_query(monkeypatch):
+    calls = []
+    search_result = {
+        "id": "song-2",
+        "title": "The Battle And The Blessing",
+        "writer": "CityAlight",
+        "songKey": "G",
+    }
+    detail_result = {
+        "id": "song-2",
+        "title": "The Battle And The Blessing",
+        "writer": "CityAlight",
+        "songKey": "G",
+        "chordPro": "Verse 1\n[G]Sing out\n",
+    }
+
+    def fake_get(url, **kwargs):
+        calls.append((url, kwargs))
+        if url.endswith("/songs"):
+            return FakeResponse(payload=[search_result])
+        return FakeResponse(payload=detail_result)
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    result = search_worship_commons("The Battle & The Blessing", "CityAlight")
+
+    assert result is not None
+    assert calls[0][1]["params"] == {"q": "The Battle and The Blessing"}
+
+
+def test_search_worship_commons_accepts_generic_label_and_numbered_subtitle(monkeypatch):
+    search_result = {
+        "id": "song-3",
+        "title": "Psalm 23 (The Lord's My Shepherd)",
+        "writer": "Stuart Townend",
+        "songKey": "D",
+    }
+    detail_result = {
+        "id": "song-3",
+        "title": "Psalm 23 (The Lord's My Shepherd)",
+        "writer": "Stuart Townend",
+        "songKey": "D",
+        "chordPro": "Verse 1\n[D]The Lord's my Shepherd\n",
+    }
+
+    def fake_get(url, **kwargs):
+        if url.endswith("/songs"):
+            return FakeResponse(payload=[search_result])
+        return FakeResponse(payload=detail_result)
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    result = search_worship_commons("Psalm 23", "Mission Praise")
+
+    assert result is not None
+    assert result["title"] == "Psalm 23 (The Lord's My Shepherd)"
+
+
 def test_search_song_falls_back_when_worship_together_has_no_page(monkeypatch):
     def fake_get(url, **kwargs):
         if "worshiptogether.com" in url:

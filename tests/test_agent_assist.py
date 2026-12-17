@@ -77,7 +77,7 @@ class FakeProvider:
             "song": "Amazing Grace",
             "artist": "Traditional",
             "key": "A",
-            "style": "practice",
+            "style": "musician",
             "outputs": ["yaml", "marp", "html"],
         }
         self.research_verdict = research_verdict or {
@@ -102,10 +102,10 @@ class FakeProvider:
 
 
 def test_parse_free_text_request_handles_common_patterns():
-    first = parse_free_text_request("Make a practice deck for Amazing Grace in G")
+    first = parse_free_text_request("Make a musician deck for Amazing Grace in G")
     assert first["song"] == "Amazing Grace"
     assert first["key"] == "G"
-    assert first["style"] == "practice"
+    assert first["style"] == "musician"
 
     second = parse_free_text_request("Amazing Grace by Traditional in G")
     assert second["song"] == "Amazing Grace"
@@ -121,14 +121,14 @@ def test_plan_free_text_with_ai_off_parses_deterministically(monkeypatch, tmp_pa
     monkeypatch.delenv("BAND_DECK_AI_MODE", raising=False)
     payload = make_client().post(
         "/api/agent/plan",
-        json={"request": {"text": "Make a practice deck for Amazing Grace in G"}},
+        json={"request": {"text": "Make a musician deck for Amazing Grace in G"}},
     ).get_json()
 
     assert payload["status"] == "planned"
     assert payload["mode"] == "off"
     assert payload["request"]["song"] == "Amazing Grace"
     assert payload["request"]["key"] == "G"
-    assert payload["request"]["style"] == "practice"
+    assert payload["request"]["style"] == "musician"
 
 
 def test_plan_assist_records_model_on_intake_step(monkeypatch, tmp_path):
@@ -160,7 +160,7 @@ def test_plan_assist_without_provider_marks_fallback(monkeypatch, tmp_path):
         "/api/agent/plan",
         json={
             "mode": "assist",
-            "request": {"text": "Make a practice deck for Amazing Grace in G"},
+            "request": {"text": "Make a musician deck for Amazing Grace in G"},
         },
     ).get_json()
 
@@ -303,7 +303,7 @@ def test_assist_run_falls_back_when_provider_fails_at_request(monkeypatch, tmp_p
         "/api/agent/runs",
         json={
             "mode": "assist",
-            "request": {"text": "Make a practice deck for Amazing Grace in G"},
+            "request": {"text": "Make a musician deck for Amazing Grace in G"},
         },
     ).get_json()
 

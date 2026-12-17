@@ -67,9 +67,9 @@
 
 ## Adding a New Song Source
 
-Band-Deck uses pluggable chord/lyric sources — Worship Together and WorshipCommons (ChurchApps) are registered in `src/utils/search.py` and consumed by the `/api/search` route, others can be added alongside in the same module. PowerPoint export and the legacy `/api/download` endpoint are retired; per-format outputs flow through `/api/saved_slide/<id>/download/<format>`. To add a scraper for another public chord/lyric site:
+Band-Deck uses pluggable chord/lyric sources. The current modules are Worship Together (`src/utils/search.py`), WorshipCommons (`src/utils/worship_commons_search.py`), Ultimate Guitar (`src/utils/ultimate_guitar_search.py`), public-domain hymns (`src/utils/hymn_search.py`, `src/utils/hymnal_search.py`, and `src/utils/lyricshymn_search.py`), official lyrics fallbacks (`src/utils/official_lyrics_search.py`), and official Sovereign Grace Music charts (`src/utils/sovereign_grace_search.py`). `src/utils/search.py` routes searches and is invoked by `/api/search`; `src/utils/song_matching.py` holds shared title/artist normalisation and aliases. PowerPoint export and the legacy `/api/download` endpoint are retired; per-format outputs flow through `/api/saved_slide/<id>/download/<format>`. To add a scraper for another public chord/lyric site:
 
-1. Add a new scraper in `src/utils/search.py` (or a new `src/utils/<source>_search.py`).
+1. Add a new scraper in `src/utils/search.py` (or a new `src/utils/<source>_search.py`), using `src/utils/song_matching.py` for exact title/artist checks.
 2. Return the same dict shape as `search_song()`:
    ```python
    {
@@ -80,10 +80,11 @@ Band-Deck uses pluggable chord/lyric sources — Worship Together and WorshipCom
        'source_url': str,
        'original_key': str | None,
        'source_name': str,  # optional display label for the source
+       'license_number': str | None,  # optional CCLI number when known
    }
    ```
-3. Wire it into `src/utils/search.py` (the source-registration seam that `/api/search` invokes).
-4. Document the new source in `docs/ARCHITECTURE.md`.
+3. Wire it into `src/utils/search.py` (`search_song()` source routing) and add offline mocked-request tests.
+4. Document the new source in `docs/ARCHITECTURE.md` and `docs/DECISIONS.md` when the routing or matching rules change.
 
 ---
 

@@ -30,6 +30,10 @@
                     <span class="ai-status__dot" aria-hidden="true"></span>
                     <span id="ai-status-label">AI: checking...</span>
                 </a>
+                <a class="support-link" id="support-link" href="#" target="_blank" rel="noopener noreferrer" aria-label="Support Band-Deck" hidden>
+                    <svg class="support-link__icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 13.5 2.8 8.6a3 3 0 0 1 4.3-4.2L8 5.3l.9-.9a3 3 0 0 1 4.3 4.2L8 13.5Z" fill="currentColor"/></svg>
+                    <span>Support</span>
+                </a>
             </div>
         </header>
 
@@ -209,9 +213,9 @@
                     </div>
                     <form id="agent-form" class="agent-form">
                         <label for="agent-goal-input">What do you want to do?</label>
-                        <p class="agent-form__help" id="agent-goal-help">You can make a deck, fix or improve the open deck, build a set from saved slides, or check sources and rights. For a new deck, include the song name, author, and target key. Pick a deck type: <strong>practice</strong> (chords above lyrics), <strong>performance</strong> (lyrics only), or <strong>simple</strong>. You can also list output formats: yaml, marp, or html. Examples: "Make a practice deck for Amazing Grace by Traditional in G with html", "Build a set with Amazing Grace and Holy Holy Holy", "Check sources and rights".</p>
+                        <p class="agent-form__help" id="agent-goal-help">You can make a deck, fix or improve the open deck, build a set from saved slides, or check sources and rights. For a new deck, include the song name, author, and target key. Pick a deck type: <strong>musician</strong> (chords, notes, and navigation) or <strong>audience</strong> (large lyrics only, with copyright and license). You can also list output formats: yaml, marp, or html. Examples: "Make an audience deck for Amazing Grace by John Newton in G", "Build a set with Amazing Grace and Holy Holy Holy", "Check sources and rights".</p>
                         <div class="agent-form__row">
-                            <input type="text" id="agent-goal-input" name="agent-goal" placeholder="e.g. Make a performance deck for Amazing Grace by Traditional in G" aria-describedby="agent-goal-help" required>
+                            <input type="text" id="agent-goal-input" name="agent-goal" placeholder="e.g. Make a musician deck for Amazing Grace by John Newton in G" aria-describedby="agent-goal-help" required>
                             <button type="submit" id="agent-run-button">Run goal</button>
                         </div>
                     </form>
@@ -248,6 +252,17 @@
             </details>
         </main>
 
+        <section class="support-card" id="support-card" aria-labelledby="support-title" hidden>
+            <div class="support-card__copy">
+                <h2 id="support-title">Help keep Band-Deck online</h2>
+                <p>Band-Deck is free, with no locked features. A gift helps cover hosting, the domain, and optional AI calls. Your support keeps it online for your team.</p>
+                <p class="support-card__cost" id="support-cost" hidden><strong>Running cost:</strong> <span id="support-cost-note"></span></p>
+            </div>
+            <div class="support-card__actions">
+                <a class="support-card__button" id="support-button" href="#" target="_blank" rel="noopener noreferrer">Support Band-Deck</a>
+            </div>
+        </section>
+
         <footer class="disclaimer">
             <img class="disclaimer__logo" src="/static/brand/band-deck-logo.svg" alt="Band-Deck" width="198" height="42">
             <h3>Copyright notice and fair use disclaimer</h3>
@@ -275,6 +290,7 @@
     <div class="toast-region" id="toast-region" role="status" aria-live="polite"></div>
 
     <script src="/static/js/slide_preview.js"></script>
+    <script src="/static/js/audience_font.js"></script>
     <script src="/static/js/song_editor.js"></script>
     <script src="/static/js/arrangement_editor.js"></script>
     <script src="/static/js/agent_panel.js"></script>

@@ -154,6 +154,13 @@ class TestGrammarAccepts(unittest.TestCase):
             "Bbmadd9",
             "Cmadd9",
             "Gmadd9",
+            # Trailing suspension / added-tone suffixes after extensions.
+            "G7sus4",
+            "G7sus",
+            "G9sus4",
+            "G7add9",
+            "C7add9",
+            "Gsus4add9",
         ]   
 
     def test_grammar_accepts_canonical_chords(self):
@@ -278,6 +285,20 @@ class TestParseNodeStructure(unittest.TestCase):
         assert node.quality == "add9"
         assert node.extensions == ()
 
+    def test_trailing_sus_after_extension(self):
+        node = parse_chord("G7sus4")
+        assert node.root == "G"
+        assert node.quality == ""
+        assert node.extensions == (ExtensionToken("", 7),)
+        assert node.suffix == "sus4"
+        assert serialize_chord(node) == "G7sus4"
+
+    def test_trailing_add_after_extension(self):
+        node = parse_chord("G7add9")
+        assert node.extensions == (ExtensionToken("", 7),)
+        assert node.suffix == "add9"
+        assert serialize_chord(node) == "G7add9"
+
 
 class TestUnicodeNormalisation(unittest.TestCase):
     """Real-world Unicode chord text should normalise and then parse."""
@@ -343,6 +364,12 @@ class TestTransposition(unittest.TestCase):
     def test_altered_dominant_preserves_qualifier_stack(self):
         assert transpose_chord_string("G7b9#11b13", 5) == "C7b9#11b13"
         assert transpose_chord_string("G7b9#11b13", -5) == "D7b9#11b13"
+
+    def test_trailing_sus_or_add_suffix_is_preserved(self):
+        assert transpose_chord_string("G7sus4", 2) == "A7sus4"
+        assert transpose_chord_string("G9sus4", -2) == "F9sus4"
+        assert transpose_chord_string("G7add9", 2) == "A7add9"
+        assert transpose_chord_string("Gsus4add9", 2) == "Asus4add9"
 
     def test_minor_seventh_flat_five_preserves_alteration(self):
         # Default (sharp) scale: B + 3 = D. The flat-five alteration on
@@ -476,8 +503,10 @@ class TestPrettyRenderer(unittest.TestCase):
         assert format_chord_inner("Bm") == "Bm"
 
     def test_minor_quality_renders_with_letter(self):
+        # The minor ``m`` stays on the baseline like standard notation.
         assert format_chord_inner("Am") == "Am"
         assert format_chord_inner("F#m") == "F\u266fm"
+        assert format_chord_inner("Bmin") == "Bmin"
 
     def test_extension_renders_inside_sup(self):
         # ``G7`` -> ``G<sup>7</sup>``.
@@ -532,15 +561,39 @@ class TestPrettyRenderer(unittest.TestCase):
             "</span>"
         )
 
-    def test_sus_quality_renders_as_plain_text(self):
-        # Quality labels like ``sus4`` belong inside the chord body, not
-        # inside ``<sup>`` — they're integral, not extensions.
-        assert format_chord_inner("Gsus4") == "Gsus4"
-        assert format_chord_inner("Asus4") == "Asus4"
+    def test_sus_quality_renders_inside_sup(self):
+        # The whole suspension suffix sits inside ``<sup>`` so it renders
+        # raised and smaller like standard chord notation.
+        assert format_chord_inner("Gsus4") == "G<sup>sus4</sup>"
+        assert format_chord_inner("Asus4") == "A<sup>sus4</sup>"
+        assert format_chord_inner("Gsus2") == "G<sup>sus2</sup>"
+        assert format_chord_inner("Csus2") == "C<sup>sus2</sup>"
 
-    def test_add_quality_renders_as_plain_text(self):
-        assert format_chord_inner("Cadd9") == "Cadd9"
-        assert format_chord_inner("Dadd9") == "Dadd9"
+    def test_add_quality_renders_inside_sup(self):
+        assert format_chord_inner("Cadd9") == "C<sup>add9</sup>"
+        assert format_chord_inner("Dadd9") == "D<sup>add9</sup>"
+        assert format_chord_inner("Cmadd9") == "Cm<sup>add9</sup>"
+
+    def test_bare_sus_quality_renders_inside_sup(self):
+        assert format_chord_inner("Gsus") == "G<sup>sus</sup>"
+
+    def test_trailing_sus_or_add_after_extension_renders_in_sup(self):
+        assert format_chord_inner("G7sus4") == "G<sup>7</sup><sup>sus4</sup>"
+        assert format_chord_inner("G9sus4") == "G<sup>9</sup><sup>sus4</sup>"
+        assert format_chord_inner("G7sus") == "G<sup>7</sup><sup>sus</sup>"
+        assert format_chord_inner("G7add9") == "G<sup>7</sup><sup>add9</sup>"
+        assert format_chord_inner("Gsus4add9") == (
+            "G<sup>sus4</sup><sup>add9</sup>"
+        )
+
+    def test_core_quality_letters_stay_on_baseline(self):
+        assert format_chord_inner("Cmaj") == "Cmaj"
+        assert format_chord_inner("Cdim") == "Cdim"
+        assert format_chord_inner("Eaug") == "Eaug"
+        assert format_chord_inner("Bbmaj9") == "B\u266dmaj<sup>9</sup>"
+        assert format_chord_inner("Cdim7") == "Cdim<sup>7</sup>"
+        assert format_chord_inner("Eaug7") == "Eaug<sup>7</sup>"
+        assert format_chord_inner("Gmin7") == "Gmin<sup>7</sup>"
 
     def test_invalid_chord_renders_as_escaped_plain_text(self):
         # ``format_chord_inner`` is for inner content; invalid input is
@@ -554,9 +607,10 @@ class TestPrettyRenderer(unittest.TestCase):
         )
 
     def test_empty_string_is_escaped(self):
-        # Empty / whitespace input is harmless: escaped empty stays empty.
+        # Empty input stays empty. Whitespace-only input is not a chord, so
+        # it falls back to escaped plain text and keeps its spaces.
         assert format_chord_inner("") == ""
-        assert format_chord_inner("   ") == ""
+        assert format_chord_inner("   ") == "   "
 
     def test_unicode_input_is_normalised_before_render(self):
         # ``G\u2077`` normalised to ``G7`` then prettified as ``G<sup>7</sup>``.
@@ -567,10 +621,9 @@ class TestPrettyRenderer(unittest.TestCase):
             "</span>"
         )
 
-    def test_maj7_quality_keeps_maj_as_plain_body(self):
-        # ``Cmaj7`` -> ``Cmaj<sup>7</sup>``. The ``maj`` token sits in the
-        # quality slot so it is not superscripted; only the extension
-        # digit ``7`` is.
+    def test_maj7_quality_keeps_maj_on_baseline(self):
+        # ``Cmaj7`` -> ``Cmaj<sup>7</sup>``. The ``maj`` quality stays on
+        # the baseline; only the extension digit is raised.
         assert format_chord_inner("Cmaj7") == "Cmaj<sup>7</sup>"
 
     def test_minor_seventh_flat_five_renders_all_extensions(self):
@@ -598,10 +651,13 @@ class TestPrettyRenderer(unittest.TestCase):
         # minor / sharp chords keep working without manual adjustment.
         import re
 
+        # Sharp accidentals render as the music glyph ``♯``, so ``F#m``
+        # shows as ``F♯m`` in the visible text.
         for chord in ("G", "Bm", "D", "Em", "F#m", "Cmaj7", "Gsus4", "Cadd9"):
             rendered = format_chord_inner(chord)
-            visible = "".join(re.findall(r"[^<>]+", rendered))
-            assert visible == chord, (
+            visible = re.sub(r"<[^>]+>", "", rendered)
+            expected = chord.replace("#", "\u266f")
+            assert visible == expected, (
                 f"Visible text of prettified {chord!r} drifted: {rendered!r}"
             )
 

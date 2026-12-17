@@ -17,6 +17,19 @@
     const TITLE_SLIDE_KEY = 'general';
     const TITLE_SLIDE_LABEL = 'Title slide';
     const STRUCTURAL_NOTE_KEYS = new Set(['intro', 'interlude', 'outro']);
+    const DEFAULT_STYLE = 'musician';
+    const VALID_STYLES = ['musician', 'audience'];
+    const DEFAULT_FONT_SIZE = 28;
+    const AudienceFont = (typeof window !== 'undefined' && window.AudienceFont)
+        || (typeof globalThis !== 'undefined' && globalThis.AudienceFont)
+        || (typeof require === 'function' ? require('./audience_font.js') : null);
+
+    function styleDefaultFontSize(style, songData, aspectRatio) {
+        if (AudienceFont && typeof AudienceFont.defaultFontSizeForStyle === 'function') {
+            return AudienceFont.defaultFontSizeForStyle(style, songData, aspectRatio);
+        }
+        return style === 'audience' ? 60 : DEFAULT_FONT_SIZE;
+    }
 
     class ArrangementEditor {
         constructor(containerOrId, options = {}) {
@@ -30,12 +43,20 @@
                 clearTimeout: clearTimeout.bind(globalThis),
             };
             this.endpoint = options.endpoint || '/api/regenerate';
-            this.style = options.style || 'practice';
+            const requestedStyle = String(options.style || '').trim().toLowerCase();
+            this.style = VALID_STYLES.includes(requestedStyle)
+                ? requestedStyle
+                : DEFAULT_STYLE;
+            const previewOptions = options.previewOptions || {};
+            this._hasExplicitFontSize = Object.prototype.hasOwnProperty.call(
+                previewOptions,
+                'font_size'
+            );
             this.options = {
                 show_metadata: true,
-                font_size: 28,
+                font_size: styleDefaultFontSize(this.style, null),
                 max_lines_per_slide: 6,
-                ...(options.previewOptions || {}),
+                ...previewOptions,
             };
             this.preview = options.preview || null;
             // See song_editor.js: the host page can own the warnings surface.
@@ -62,8 +83,29 @@
         }
 
         setSongData(songData) {
+            const previousStyle = this.style;
+            const hadSongData = Boolean(this.songData);
             this.songData = this._clone(songData || {});
-            this.style = this.songData.style || this.style;
+            if (this.songData.style) {
+                const nextStyle = String(this.songData.style).trim().toLowerCase();
+                this.style = VALID_STYLES.includes(nextStyle)
+                    ? nextStyle
+                    : DEFAULT_STYLE;
+            }
+            const preserveInitialExplicit = !hadSongData && this._hasExplicitFontSize;
+            if (
+                !preserveInitialExplicit
+                && (
+                    this.style !== previousStyle
+                    || (!hadSongData && this.style === 'audience')
+                )
+            ) {
+                this.options.font_size = styleDefaultFontSize(
+                    this.style,
+                    this.songData,
+                    this.options.aspect_ratio
+                );
+            }
             this._normaliseArrangement();
             this._renderNoteFields();
             this._renderList();

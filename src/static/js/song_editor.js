@@ -12,6 +12,19 @@
     const MIN_MAX_LINES = 2;
     const MAX_MAX_LINES = 10;
     const DEFAULT_MAX_LINES = 6;
+    const DEFAULT_STYLE = 'musician';
+    const VALID_STYLES = ['musician', 'audience'];
+    const DEFAULT_FONT_SIZE = 28;
+    const AudienceFont = (typeof window !== 'undefined' && window.AudienceFont)
+        || (typeof globalThis !== 'undefined' && globalThis.AudienceFont)
+        || (typeof require === 'function' ? require('./audience_font.js') : null);
+
+    function styleDefaultFontSize(style, songData, aspectRatio) {
+        if (AudienceFont && typeof AudienceFont.defaultFontSizeForStyle === 'function') {
+            return AudienceFont.defaultFontSizeForStyle(style, songData, aspectRatio);
+        }
+        return style === 'audience' ? MAX_FONT_SIZE : DEFAULT_FONT_SIZE;
+    }
 
     class SongEditor {
         constructor(containerOrId, options = {}) {
@@ -43,7 +56,10 @@
             this.autoBlankIndices = {};
             this.isDisabled = false;
             this._sectionErrorSeq = 0;
-            this.style = options.style || 'practice';
+            const requestedStyle = String(options.style || '').trim().toLowerCase();
+            this.style = VALID_STYLES.includes(requestedStyle)
+                ? requestedStyle
+                : DEFAULT_STYLE;
             // The host page can own the single warnings surface. When
             // showWarnings is false, this editor reports warnings through
             // onWarnings instead of drawing its own list.
@@ -56,12 +72,19 @@
             this.onChange = typeof options.onChange === 'function'
                 ? options.onChange
                 : null;
+            const previewOptions = options.previewOptions || {};
+            this._hasExplicitFontSize = Object.prototype.hasOwnProperty.call(
+                previewOptions,
+                'font_size'
+            );
             this.options = {
                 show_metadata: true,
-                font_size: 28,
+                font_size: styleDefaultFontSize(this.style, null),
                 max_lines_per_slide: DEFAULT_MAX_LINES,
-                ...(options.previewOptions || {}),
+                ...previewOptions,
             };
+            this._fontSizeIsGuess = this.style === 'audience'
+                && !this._hasExplicitFontSize;
             this.options.max_lines_per_slide = this._clampMaxLines(
                 this.options.max_lines_per_slide
             );
@@ -72,8 +95,32 @@
         setSongData(songData) {
             const previousSections = this.songData?.sections || {};
             const previousMarkers = this.autoBlankIndices || {};
+            const previousStyle = this.style;
+            const hadSongData = Boolean(this.songData);
             this.songData = this._clone(songData || {});
-            this.style = this.songData.style || this.style;
+            if (this.songData.style) {
+                const nextStyle = String(this.songData.style).trim().toLowerCase();
+                this.style = VALID_STYLES.includes(nextStyle)
+                    ? nextStyle
+                    : DEFAULT_STYLE;
+            }
+            const preserveInitialExplicit = !hadSongData && this._hasExplicitFontSize;
+            if (
+                !preserveInitialExplicit
+                && (
+                    this.style !== previousStyle
+                    || (!hadSongData && this.style === 'audience')
+                )
+            ) {
+                this.options.font_size = styleDefaultFontSize(
+                    this.style,
+                    this.songData,
+                    this.options.aspect_ratio
+                );
+                this._fontSizeIsGuess = this.style === 'audience';
+            } else if (preserveInitialExplicit) {
+                this._fontSizeIsGuess = false;
+            }
             const carriedMarkers = {};
             Object.entries(this.songData.sections || {}).forEach(([sectionName, section]) => {
                 const markers = previousMarkers[sectionName];
@@ -93,6 +140,23 @@
             this._populateFields();
             this._renderSectionFields(carriedMarkers);
             this._setStatus('');
+        }
+
+        setDisplayOptions(displayOptions, meta) {
+            if (!displayOptions || typeof displayOptions !== 'object') {
+                return;
+            }
+            this.options = { ...this.options, ...displayOptions };
+            if (meta && typeof meta.fontSizeIsGuess === 'boolean') {
+                this._fontSizeIsGuess = meta.fontSizeIsGuess;
+            }
+            if (this.fields.font_size) {
+                this.fields.font_size.value = String(this.options.font_size);
+            }
+        }
+
+        isFontSizeGuessed() {
+            return Boolean(this._fontSizeIsGuess);
         }
 
         onFieldEdit(field, value) {
@@ -187,6 +251,7 @@
             form.appendChild(this._sectionTitle('Song Details'));
             const detailsRow = this._element('div', 'song-editor__details-row');
             this.fields.title = this._field(detailsRow, 'Title', 'title');
+            this.fields.display_key = this._field(detailsRow, 'Display Key', 'display_key');
             this.fields.target_key = this._field(detailsRow, 'Target Key', 'target_key');
             form.appendChild(detailsRow);
             const metaRow = this._element(
@@ -205,9 +270,8 @@
             form.appendChild(this._styleGuide());
             const displayRow = this._element('div', 'song-editor__display-row');
             this.fields.style = this._selectField(displayRow, 'Style', 'style', [
-                ['practice', 'Practice'],
-                ['performance', 'Performance'],
-                ['simple', 'Simple'],
+                ['musician', 'Musician'],
+                ['audience', 'Audience'],
             ]);
             this.fields.font_size = this._field(displayRow, 'Font Size', 'font_size', 'number');
             this.fields.font_size.min = String(MIN_FONT_SIZE);
@@ -236,9 +300,9 @@
             this.sectionsContainer = this._element('div', 'song-editor__sections');
             form.appendChild(this._sectionTitle('Lyrics and Chords'));
             const lyricsHint = this._element('p', 'editor-description');
-            lyricsHint.textContent = 'Put chords in square brackets before the syllable that changes, for example: ';
+            lyricsHint.textContent = 'Put chords in square brackets before the syllable that changes, and wrap scripture text in double curly brackets, for example: ';
             const lyricsHintExample = this._element('code');
-            lyricsHintExample.textContent = '[G]Amazing grace';
+            lyricsHintExample.textContent = '[G]Amazing {{grace}}';
             lyricsHint.appendChild(lyricsHintExample);
             form.appendChild(lyricsHint);
             const splitHint = this._element('p', 'song-editor__section-hint');
@@ -271,21 +335,17 @@
             const guide = this._element('div', 'song-editor__style-guide');
             const intro = this._element('p', 'song-editor__style-guide-intro');
             intro.textContent =
-                'Each style changes what appears on each slide. You can still change Font Size, Max Lines per Slide, and the Show Metadata checkbox.';
+                'Each style changes what appears on each slide. You can change Font Size and Max Lines per Slide. The Audience style starts with a guessed size that fits the longest lyric line. The Show Metadata checkbox applies to the Musician style.';
             guide.appendChild(intro);
             const list = this._element('ul', 'song-editor__style-guide-list');
             const items = [
                 [
-                    'Practice',
-                    'Shows the metadata bar, the navigation strip, and practice notes on the right. Uses smaller lyric text.',
+                    'Musician',
+                    'Shows chords above the lyrics, the metadata bar, the navigation strip, and practice notes on the right. Uses smaller lyric text.',
                 ],
                 [
-                    'Performance',
-                    'Shows larger lyric text. Hides the metadata bar, navigation strip, and practice notes.',
-                ],
-                [
-                    'Simple',
-                    'Shows the largest lyric text with lyrics only. No metadata bar, navigation strip, or practice notes.',
+                    'Audience',
+                    'Centers lyrics and uses the Font Size setting (starts with a guessed size for the longest lyric line), with the copyright and license number at the bottom. Hides chords, section names, metadata, navigation strip, and practice notes.',
                 ],
             ];
             items.forEach(([label, description]) => {
@@ -385,9 +445,26 @@
                 return;
             }
 
-            this.fields.title.value = this.songData.title || '';
-            this.fields.target_key.value = this.songData.target_key || 'unknown';
-            this.fields.capo.value = this.songData.capo || '';
+            const title = this._capitalizeWords(this.songData.title || '');
+            if (title) {
+                this.songData.title = title;
+            }
+            this.fields.title.value = title;
+            const displayKey = this._resolveDisplayKey();
+            this.fields.display_key.value = displayKey;
+            if (displayKey) {
+                this.songData.display_key = displayKey;
+            }
+            const targetKey = String(this.songData.target_key ?? '').trim();
+            this.fields.target_key.value = ['', 'unknown', 'none'].includes(targetKey.toLowerCase())
+                ? ''
+                : targetKey;
+            const explicitCapo = this.songData.capo || '';
+            const computedCapo = this._computeCapo(displayKey, targetKey);
+            this.fields.capo.value = explicitCapo || computedCapo;
+            if (!explicitCapo) {
+                this.songData.capo = computedCapo || null;
+            }
             this.fields.bpm.value = this.songData.bpm == null ? '' : String(this.songData.bpm);
             this.fields.time_signature.value = this.songData.time_signature || '';
             this.fields.copyright.value = this.songData.copyright || '';
@@ -412,9 +489,9 @@
             this.sectionsContainer.replaceChildren();
             const sections = this.songData?.sections || {};
 
-            Object.entries(sections).forEach(([sectionName, section]) => {
+            this._orderedSectionNames(sections).forEach((sectionName) => {
                 this.sectionsContainer.appendChild(
-                    this._buildSectionCard(sectionName, section)
+                    this._buildSectionCard(sectionName, sections[sectionName])
                 );
             });
 
@@ -422,6 +499,32 @@
                 this.sectionsContainer.appendChild(this.sectionActions);
             }
             this._updateSectionActionStates();
+        }
+
+        _orderedSectionNames(sections) {
+            const names = [];
+            const seen = new Set();
+            const arrangement = Array.isArray(this.songData?.arrangement)
+                ? this.songData.arrangement
+                : [];
+            arrangement.forEach((name) => {
+                if (
+                    !Object.prototype.hasOwnProperty.call(sections, name) ||
+                    seen.has(name)
+                ) {
+                    return;
+                }
+                seen.add(name);
+                names.push(name);
+            });
+            Object.keys(sections).forEach((name) => {
+                if (seen.has(name)) {
+                    return;
+                }
+                seen.add(name);
+                names.push(name);
+            });
+            return names;
         }
 
         _buildSectionCard(sectionName, section) {
@@ -863,7 +966,7 @@
                 return;
             }
             const sections = this.songData.sections || {};
-            const names = Object.keys(sections);
+            const names = this._orderedSectionNames(sections);
             if (!Object.prototype.hasOwnProperty.call(sections, sectionName)) {
                 return;
             }
@@ -953,13 +1056,34 @@
             }
 
             if (field === 'style') {
-                this.style = value || 'practice';
+                const previousStyle = this.style;
+                const nextStyle = String(value || '').trim().toLowerCase();
+                this.style = VALID_STYLES.includes(nextStyle)
+                    ? nextStyle
+                    : DEFAULT_STYLE;
                 this.songData.style = this.style;
+                if (this.style !== previousStyle) {
+                    this.options.font_size = styleDefaultFontSize(
+                        this.style,
+                        this.songData,
+                        this.options.aspect_ratio
+                    );
+                    this._fontSizeIsGuess = this.style === 'audience';
+                    if (this.fields.font_size) {
+                        this.fields.font_size.value = String(this.options.font_size);
+                    }
+                }
             } else if (field === 'font_size') {
                 const parsed = Number(value);
-                this.options.font_size = Number.isFinite(parsed) && parsed > 0
+                const valid = Number.isFinite(parsed) && parsed > 0;
+                this.options.font_size = valid
                     ? Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(parsed)))
-                    : 28;
+                    : styleDefaultFontSize(
+                        this.style,
+                        this.songData,
+                        this.options.aspect_ratio
+                    );
+                this._fontSizeIsGuess = !valid && this.style === 'audience';
             } else if (field === 'max_lines_per_slide') {
                 if (String(value ?? '').trim() === '') {
                     return;
@@ -972,6 +1096,26 @@
                 }
             } else if (field === 'show_metadata') {
                 this.options[field] = Boolean(value);
+            } else if (field === 'title') {
+                const title = this._capitalizeWords(value);
+                this.songData.title = title;
+                const input = this.fields.title;
+                if (input && input.value !== title) {
+                    const start = input.selectionStart;
+                    const end = input.selectionEnd;
+                    input.value = title;
+                    if (typeof start === 'number' && typeof input.setSelectionRange === 'function') {
+                        input.setSelectionRange(start, end);
+                    }
+                }
+            } else if (field === 'display_key') {
+                const displayKey = String(value ?? '').trim();
+                this.songData.display_key = displayKey || null;
+                this._updateCapoFromKeys(displayKey, this.songData.target_key);
+            } else if (field === 'target_key') {
+                const targetKey = String(value ?? '').trim();
+                this.songData.target_key = targetKey;
+                this._updateCapoFromKeys(this.songData.display_key, targetKey);
             } else if (field === 'bpm') {
                 this.songData.bpm = value === '' ? null : Number(value);
             } else if (field === 'copyright' || field === 'license_number') {
@@ -979,6 +1123,88 @@
             } else {
                 this.songData[field] = value;
             }
+        }
+
+        _resolveDisplayKey() {
+            const unknown = new Set(['', 'unknown', 'none']);
+            const direct = String(this.songData?.display_key ?? '').trim();
+            if (!unknown.has(direct.toLowerCase())) {
+                return direct;
+            }
+            const providedKey = String(this.songData?.key ?? '').trim();
+            if (!unknown.has(providedKey.toLowerCase())) {
+                return providedKey;
+            }
+            const targetKey = String(this.songData?.target_key ?? '').trim();
+            if (!unknown.has(targetKey.toLowerCase())) {
+                return targetKey;
+            }
+            return this._guessKeyFromSections() || '';
+        }
+
+        _guessKeyFromSections() {
+            const sections = this.songData?.sections || {};
+            const arrangement = Array.isArray(this.songData?.arrangement)
+                ? this.songData.arrangement
+                : [];
+            const orderedNames = [];
+            const seen = new Set();
+            [...arrangement, ...Object.keys(sections)].forEach((name) => {
+                if (!seen.has(name) && Object.prototype.hasOwnProperty.call(sections, name)) {
+                    seen.add(name);
+                    orderedNames.push(name);
+                }
+            });
+            for (const name of orderedNames) {
+                const lines = sections[name]?.lines || [];
+                for (const line of lines) {
+                    const chordValues = [];
+                    if (Array.isArray(line?.chords)) {
+                        line.chords.forEach((entry) => {
+                            const chord = typeof entry === 'string' ? entry : entry?.chord;
+                            if (chord) { chordValues.push(String(chord)); }
+                        });
+                    } else if (typeof line === 'string' || typeof line?.chordpro === 'string' || typeof line?.raw === 'string') {
+                        const text = typeof line === 'string' ? line : (line.chordpro || line.raw);
+                        const matches = [...text.matchAll(/\[([A-G][^\]]*)\]/g)];
+                        matches.forEach((match) => chordValues.push(match[1]));
+                    }
+                    for (const chord of chordValues) {
+                        const match = chord.trim().match(/^([A-G][b#]?)/);
+                        if (match) {
+                            return match[1];
+                        }
+                    }
+                }
+            }
+            return '';
+        }
+
+        _updateCapoFromKeys(displayKey, targetKey) {
+            const capo = this._computeCapo(displayKey, targetKey);
+            this.songData.capo = capo || null;
+            if (this.fields.capo) {
+                this.fields.capo.value = capo;
+            }
+        }
+
+        _computeCapo(displayKey, targetKey) {
+            const source = String(displayKey ?? '').trim();
+            const target = String(targetKey ?? '').trim();
+            const keyPattern = /^[A-G][b#]?$/;
+            if (!keyPattern.test(source) || !keyPattern.test(target)) {
+                return '';
+            }
+            const scale = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+            const flats = { Db: 'C#', Eb: 'D#', Gb: 'F#', Ab: 'G#', Bb: 'A#' };
+            const noteIndex = (note) => scale.indexOf(flats[note] || note);
+            const sourceIndex = noteIndex(source);
+            const targetIndex = noteIndex(target);
+            if (sourceIndex < 0 || targetIndex < 0) {
+                return '';
+            }
+            const shift = (targetIndex - sourceIndex + 12) % 12;
+            return shift === 0 ? '' : String(shift);
         }
 
         _clampMaxLines(value) {
@@ -1160,15 +1386,89 @@
 
         _lineToChordPro(line) {
             const text = String(line?.text || '');
-            const chords = Array.isArray(line?.chords) ? [...line.chords] : [];
-            chords.sort((a, b) => Number(b.position || 0) - Number(a.position || 0));
+            const chords = Array.isArray(line?.chords) ? line.chords : [];
+            const scriptures = Array.isArray(line?.scriptures) ? line.scriptures : [];
+            const events = [];
+            // Server positions count Unicode code points. Convert them to
+            // JavaScript UTF-16 string offsets so emoji and other non-BMP
+            // characters do not shift chord or scripture boundaries.
+            const codePointOffsets = [0];
+            for (const character of text) {
+                codePointOffsets.push(
+                    codePointOffsets[codePointOffsets.length - 1] + character.length,
+                );
+            }
+            const codePointLength = codePointOffsets.length - 1;
+            const clamp = (value) => {
+                const position = Number(value);
+                if (!Number.isFinite(position)) {
+                    return 0;
+                }
+                return Math.max(0, Math.min(Math.trunc(position), codePointLength));
+            };
+            const toTextOffset = (value) => codePointOffsets[clamp(value)];
 
-            let result = text;
-            chords.forEach((chordInfo) => {
-                const position = Math.max(0, Math.min(Number(chordInfo.position || 0), result.length));
-                const chord = chordInfo.chord || '';
-                result = `${result.slice(0, position)}[${chord}]${result.slice(position)}`;
+            chords.forEach((chordInfo, index) => {
+                const chord = typeof chordInfo === 'string'
+                    ? chordInfo
+                    : (chordInfo?.chord || '');
+                events.push({
+                    position: toTextOffset(chordInfo?.position ?? 0),
+                    priority: 1,
+                    index,
+                    marker: `[${chord}]`,
+                });
             });
+
+            const ranges = [];
+            scriptures.forEach((span) => {
+                const start = clamp(span?.start ?? 0);
+                const end = clamp(span?.end ?? 0);
+                if (end > start) {
+                    ranges.push([start, end]);
+                }
+            });
+            ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+            const mergedRanges = [];
+            ranges.forEach(([start, end]) => {
+                const last = mergedRanges[mergedRanges.length - 1];
+                if (last && start <= last[1]) {
+                    last[1] = Math.max(last[1], end);
+                } else {
+                    mergedRanges.push([start, end]);
+                }
+            });
+            mergedRanges.forEach(([start, end], index) => {
+                events.push({
+                    position: toTextOffset(end),
+                    priority: 0,
+                    index,
+                    marker: '}}',
+                });
+                events.push({
+                    position: toTextOffset(start),
+                    priority: 2,
+                    index,
+                    marker: '{{',
+                });
+            });
+
+            events.sort((a, b) => (
+                a.position - b.position ||
+                a.priority - b.priority ||
+                a.index - b.index
+            ));
+
+            let result = '';
+            let cursor = 0;
+            events.forEach((event) => {
+                if (event.position > cursor) {
+                    result += text.slice(cursor, event.position);
+                    cursor = event.position;
+                }
+                result += event.marker;
+            });
+            result += text.slice(cursor);
             return result;
         }
 
@@ -1210,6 +1510,13 @@
         _setStatus(message, isError = false) {
             this.status.textContent = message;
             this.status.classList.toggle('is-error', isError);
+        }
+
+        _capitalizeWords(value) {
+            return String(value ?? '').replace(
+                /(^|\s)(\p{L})/gu,
+                (_, space, letter) => space + letter.toUpperCase()
+            );
         }
 
         _sectionTitle(text) {
