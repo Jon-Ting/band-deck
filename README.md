@@ -15,7 +15,7 @@ Search public chord and lyric sources, transpose to your key, edit the slides, a
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-active-success.svg" alt="Status">
-  <img src="https://img.shields.io/badge/python-3.10%2B-blue.svg" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/python-3.11%2B-blue.svg" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/hosted%20access-by%20request-4f46e5.svg" alt="Hosted access by request">
   <img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT license">
 </p>
@@ -80,7 +80,7 @@ The Band-Deck public instance is **password-protected and invitation-only**. The
 
 ## 🧰 Tech Stack
 
-- **Backend:** [Flask](https://flask.palletsprojects.com/) (Python 3.10+)
+- **Backend:** [Flask](https://flask.palletsprojects.com/) (Python 3.11+)
 - **HTML rendering:** [Marp CLI](https://github.com/marp-team/marp-cli) (Node.js)
 - **HTML parsing:** [BeautifulSoup4](https://www.crummy.com/software/BeautifulSoup/)
 - **HTTP:** [requests](https://requests.readthedocs.io/)
@@ -101,7 +101,7 @@ The Band-Deck public instance is **password-protected and invitation-only**. The
 - **Node.js 18+** (Node 20 recommended) for the Marp CLI (used by the HTML rendering pipeline)
 - A modern web browser
 
-> Runtime data is not committed to Git. A fresh checkout starts with an empty saved-slide library under `data/`. The `.python-version` file pins Python 3.10 so `uv` picks the right interpreter automatically.
+> Runtime data is not committed to Git. A fresh checkout starts with an empty saved-slide library under `data/`. The `.python-version` file pins Python 3.11 so `uv` picks the right interpreter automatically.
 
 ---
 
@@ -175,7 +175,7 @@ Log in with username `band` (or your `BAND_DECK_USERNAME`) and that password.
 
 ### Deploy to Railway (free plan)
 
-The hosted app is protected by HTTP Basic auth with a password gate. The repository includes a `Dockerfile` (Python 3.10, Node 20, Marp CLI, gunicorn), `railway.json`, and `docker-entrypoint.sh`. Short version:
+The hosted app is protected by HTTP Basic auth with a password gate. The repository includes a `Dockerfile` (Python 3.11, Node 20, Marp CLI, gunicorn), `railway.json`, and `docker-entrypoint.sh`. Short version:
 
 1. Push the repo to GitHub and create a Railway service from it.
 2. Add a volume mounted at `/app/data` so saved slides, runs, and exports survive restarts.
@@ -255,7 +255,7 @@ The response is a JSON object containing `title`, `artist`, `content` (raw secti
 Band-Deck/
 ├── pyproject.toml             # Packaging metadata & runtime dependencies (hatchling + uv)
 ├── uv.lock                    # Resolved dependency lockfile (committed for reproducibility)
-├── .python-version            # Pins Python 3.10 for `uv`
+├── .python-version            # Pins Python 3.11 for `uv`
 ├── Dockerfile                 # Python, Node, Marp CLI, Chromium, gunicorn
 ├── docker-entrypoint.sh       # Requires a password and prepares /app/data
 ├── railway.json               # Railway build and health check configuration

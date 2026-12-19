@@ -210,7 +210,7 @@ For a solo maintainer covering less than a few hundred dollars a month, direct-t
 
 The repository includes:
 
-- `Dockerfile`: Python 3.10, Node.js 20, Marp CLI 4.5.1, Chromium, gunicorn,
+- `Dockerfile`: Python 3.11, Node.js 20, Marp CLI 4.5.1, Chromium, gunicorn,
   non-root app user.
 - `railway.json`: builds with the Dockerfile and checks `GET /healthz`.
 - `docker-entrypoint.sh`: requires a password (`BAND_DECK_REQUIRE_AUTH=1`),

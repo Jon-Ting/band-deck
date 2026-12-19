@@ -3,7 +3,7 @@
 # Node.js 20 runtime for the Marp CLI.
 FROM node:20-bookworm-slim AS node-runtime
 
-FROM python:3.10-slim-bookworm
+FROM python:3.11-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

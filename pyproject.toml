@@ -7,14 +7,13 @@ name = "band-deck"
 version = "0.1.0"
 description = "Musician-friendly HTML slide decks with lyrics and chords, generated from public sources."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11.5"
 license = "MIT"
 authors = [{ name = "Band-Deck Maintainers" }]
 keywords = ["music", "html", "marp", "lyrics", "chords", "slides", "performance"]
 classifiers = [
   "Framework :: Flask",
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Topic :: Multimedia :: Graphics :: Presentation",
