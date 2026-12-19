@@ -141,7 +141,11 @@ Band-Deck uses simple **HTTP Basic authentication**. When
 
 Always use HTTPS in public. Railway provides HTTPS on its generated domain.
 The password is compared in constant time, and no password is stored in the
-repository. Login attempts are not throttled, so use a long, random password.
+repository. After 5 failed attempts in 5 minutes from one client IP address,
+that client is locked out for 5 minutes. A locked-out request gets HTTP `429`,
+a `Retry-After` header, and a clear message (JSON for `/api/` routes, plain
+text for pages). The counter lives in memory for the single worker and resets
+when the service restarts. Use a long, random password as well.
 
 The Docker entrypoint sets `BAND_DECK_REQUIRE_AUTH=1` unless you set it
 yourself. If `BAND_DECK_PASSWORD` is missing, the container stops at startup

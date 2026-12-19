@@ -1,6 +1,6 @@
 # 🔌 Band-Deck API Reference
 
-All endpoints are registered under the `/api/` prefix. Rate limiting is disabled. When `BAND_DECK_PASSWORD` is set, every `/api/` endpoint requires HTTP Basic authentication (username `BAND_DECK_USERNAME`, default `band`). `GET /healthz` is the unauthenticated health probe.
+All endpoints are registered under the `/api/` prefix. General API rate limiting is disabled. When `BAND_DECK_PASSWORD` is set, every `/api/` endpoint requires HTTP Basic authentication (username `BAND_DECK_USERNAME`, default `band`). After 5 failed password attempts in 5 minutes from one client IP, that client gets HTTP `429` with a `Retry-After` header and `{"error": "Too many failed password attempts. Try again in N minutes."}` until the lockout ends. `GET /healthz` is the unauthenticated health probe.
 
 ---
 

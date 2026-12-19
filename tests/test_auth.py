@@ -5,7 +5,8 @@ import base64
 import pytest
 from flask import Flask, jsonify
 
-from src.auth import init_auth
+import src.auth as auth_module
+from src.auth import MAX_FAILED_ATTEMPTS, init_auth
 
 
 def _basic(username: str, password: str) -> str:
@@ -80,7 +81,8 @@ def test_valid_credentials_pass_and_bad_ones_fail(monkeypatch):
         {"Authorization": "Basic " + base64.b64encode(b"band").decode("ascii")},
         {"Authorization": "Bearer some-token"},
     ]
-    for headers in bad_headers:
+    for index, headers in enumerate(bad_headers):
+        headers = {**headers, "X-Forwarded-For": f"203.0.113.{index + 1}"}
         assert client.get("/", headers=headers).status_code == 401
 
 
@@ -99,3 +101,73 @@ def test_custom_username_and_colon_in_password(monkeypatch):
 def test_require_auth_without_password_stops_startup(monkeypatch):
     with pytest.raises(RuntimeError, match="BAND_DECK_PASSWORD"):
         _make_app(monkeypatch, require_auth="1")
+
+
+def test_failed_attempts_lock_out_client_with_clear_message(monkeypatch):
+    client = _make_app(monkeypatch, password="secret").test_client()
+    bad = {"Authorization": _basic("band", "wrong")}
+
+    for _ in range(MAX_FAILED_ATTEMPTS - 1):
+        assert client.get("/", headers=bad).status_code == 401
+
+    locked = client.get("/", headers=bad)
+    assert locked.status_code == 429
+    assert locked.headers["Retry-After"] == "300"
+    assert b"Too many failed password attempts" in locked.data
+    assert b"Try again in 5 minutes" in locked.data
+
+    # Even the right password waits until the lockout ends.
+    good = {"Authorization": _basic("band", "secret")}
+    assert client.get("/", headers=good).status_code == 429
+
+
+def test_api_lockout_returns_json_error(monkeypatch):
+    client = _make_app(monkeypatch, password="secret").test_client()
+    bad = {"Authorization": _basic("band", "wrong")}
+
+    for _ in range(MAX_FAILED_ATTEMPTS):
+        response = client.get("/api/data", headers=bad)
+
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "300"
+    assert response.get_json() == {
+        "error": "Too many failed password attempts. Try again in 5 minutes."
+    }
+
+
+def test_lockout_ends_and_success_resets_failures(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(auth_module, "_now", lambda: now[0])
+    client = _make_app(monkeypatch, password="secret").test_client()
+    bad = {"Authorization": _basic("band", "wrong")}
+    good = {"Authorization": _basic("band", "secret")}
+
+    for _ in range(MAX_FAILED_ATTEMPTS - 1):
+        assert client.get("/", headers=bad).status_code == 401
+    assert client.get("/", headers=bad).status_code == 429
+    assert client.get("/", headers=good).status_code == 429
+
+    now[0] += auth_module.LOCKOUT_SECONDS
+    assert client.get("/", headers=good).status_code == 200
+
+    for _ in range(MAX_FAILED_ATTEMPTS - 1):
+        assert client.get("/", headers=bad).status_code == 401
+    assert client.get("/", headers=good).status_code == 200
+    assert client.get("/", headers=bad).status_code == 401
+
+
+def test_lockout_is_tracked_per_client_ip(monkeypatch):
+    client = _make_app(monkeypatch, password="secret").test_client()
+    bad = {"Authorization": _basic("band", "wrong")}
+    good = {"Authorization": _basic("band", "secret")}
+
+    for _ in range(MAX_FAILED_ATTEMPTS):
+        client.get("/", headers={**bad, "X-Forwarded-For": "203.0.113.5"})
+
+    locked = client.get(
+        "/", headers={**good, "X-Forwarded-For": "203.0.113.5"}
+    )
+    assert locked.status_code == 429
+
+    other = client.get("/", headers={**good, "X-Forwarded-For": "198.51.100.7"})
+    assert other.status_code == 200
