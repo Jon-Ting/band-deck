@@ -4,6 +4,37 @@ All endpoints are registered under the `/api/` prefix. General API rate limiting
 
 ---
 
+## Endpoint index
+
+| Method | Endpoint | Purpose |
+| :----- | :------- | :------ |
+| GET | `/api/search` | Search a song by title, artist, and optional key |
+| GET | `/api/health` | Marp CLI status and storage usage (auth required when a password is set) |
+| GET | `/healthz` | Public liveness probe (no login required) |
+| GET | `/api/support` | Donation appeal settings for the web UI |
+| GET | `/api/ai/status` | AI mode and provider configuration status |
+| POST | `/api/generate_yaml` | Convert raw chart data into SongYAML |
+| POST | `/api/preview` | Render an HTML preview deck from SongYAML |
+| POST | `/api/regenerate` | Re-render after edits to SongYAML |
+| POST | `/api/validate` | Return validation errors, warnings, overflow, and licensing notices |
+| POST | `/api/download/<format>` | Render the open editor deck as HTML, Marp, PDF, or PPTX |
+| POST | `/api/save_slide` | Save a slide as YAML, Marp Markdown, HTML, and JSON metadata |
+| GET | `/api/saved_slides` | List metadata for every saved slide |
+| GET | `/api/saved_slide/<id>/preview` | Return rendered HTML preview data for a saved slide |
+| GET | `/api/saved_slide/<id>/download/<format>` | Download a saved slide in the requested format |
+| PUT | `/api/saved_slide/<id>` | Update a saved slide with edited SongYAML |
+| DELETE | `/api/saved_slide/<id>` | Delete a saved slide |
+| POST | `/api/compile` | Combine selected saved slides into one HTML deck |
+| POST | `/api/clear_temp_files` | Remove temporary files in `data/saved_slides/` |
+| POST | `/api/agent/plan` | Build a plan for a G1-G4 goal (no side effects) |
+| POST | `/api/agent/runs` | Run a G1-G4 goal; stops at approval gates |
+| GET | `/api/agent/runs/<id>` | Get a stored run record |
+| POST | `/api/agent/runs/<id>/approve` | Approve the pending save, fix apply, compile, or export |
+| GET | `/api/agent/runs/<id>/compiled` | Download the compiled setlist deck (G3) |
+| GET | `/api/agent/runs/<id>/export` | Download the rights review JSON (G4) |
+
+---
+
 ## Endpoints
 
 ### `GET /api/search`

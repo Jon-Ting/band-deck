@@ -180,7 +180,7 @@ Start with one simple destination. You can add more later.
 
 | Platform | Best for | Fees |
 | :------- | :------- | :--- |
-| **Ko-fi** | General, non-technical supporters such as musicians and church teams. One-time tips and monthly support. | 0% on one-time tips on the free plan; payment processor fees apply. |
+| **Ko-fi** | General, non-technical supporters such as musicians and bands. One-time tips and monthly support. | 0% on one-time tips on the free plan; payment processor fees apply. |
 | **GitHub Sponsors** | A public GitHub repo with developer supporters. One-time or monthly tiers. | 0% for personal accounts; up to 6% for organization sponsorships. |
 | **Liberapay** | Low-overhead recurring donations with no perks. | 0% platform fee; payment processor fees apply. |
 | **Open Collective** | A team budget, public ledger, or donors who need a tax receipt through a fiscal host. | Host fee commonly 5-10% plus payment processing. |
