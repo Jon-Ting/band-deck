@@ -39,7 +39,7 @@ sources:
       confidence: uncertain
       copyright_sensitive: false
   lyrics_chords:
-    - label: Public-domain hymn (1772)
+    - label: Public-domain traditional song (1772)
       confidence: uncertain
       copyright_sensitive: false
       notes: Replace placeholders with public-domain or user-supplied lyrics.

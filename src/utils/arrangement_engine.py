@@ -26,7 +26,7 @@ class ArrangementEdit:
 def propose_arrangement(sections: dict[str, SongSection]) -> list[str]:
     """Generate default arrangement based on section types.
 
-    Creates a standard song arrangement following common worship song structure:
+    Creates a standard song arrangement following a common song structure:
     - Instrumental intro sections first
     - Verses in numerical order
     - Chorus after each verse (if present)

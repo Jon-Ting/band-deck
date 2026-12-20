@@ -36,7 +36,7 @@ def format_worship_together_url(song_name, artist):
     Format a song name and artist into a URL slug for the default
     pluggable chord/lyric source.
 
-    Example: 'Amazing Grace' by 'Traditional' becomes 'amazing-grace-traditional'.
+    Example: 'Morning Light' by 'Traditional' becomes 'morning-light-traditional'.
     If artist is not specified, do not append the artist part.
 
     Note: The function name is preserved for historical reasons. When a
@@ -496,8 +496,9 @@ def search_song(song_name, artist='', target_key=None, log_mode='preview'):
     """Search registered public chord/lyric sources for one song.
 
     Routes niche artists to public chord-chart and official lyric sources,
-    hymn queries to public-domain hymn charts, and other searches in the
-    existing Worship Together then WorshipCommons order. Returns the first
+    traditional-song queries to public-domain traditional-song charts, and
+    other searches in the existing Worship Together then WorshipCommons order.
+    Returns the first
     matching result in the shared search-result shape, or ``None`` when no
     source finds the song. ``target_key`` transposes chords when the source
     key is known.

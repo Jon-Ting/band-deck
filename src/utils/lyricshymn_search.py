@@ -1,4 +1,4 @@
-"""Search public hymn lyrics on Lyrics Hymn."""
+"""Search public traditional-song lyrics on Lyrics Hymn."""
 
 from __future__ import annotations
 
@@ -147,7 +147,7 @@ def search_lyricshymn(
     artist: str = "",
     target_key: str | None = None,
 ) -> dict[str, Any] | None:
-    """Search Lyrics Hymn for one exact hymn title as a lyrics fallback."""
+    """Search Lyrics Hymn for one exact song title as a lyrics fallback."""
     del target_key
     try:
         response = requests.get(

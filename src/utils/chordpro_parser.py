@@ -1,9 +1,9 @@
 """ChordPro parser for band-deck slide generation.
 
-Parses ChordPro notation (e.g., "[G]Amazing [D/F#]grace") into structured data
+Parses ChordPro notation (e.g., "[G]Morning [D/F#]light") into structured data
 with chord symbols and their positions relative to lyric text. Text wrapped in
-double curly brackets, such as "For {{God}} so loved", is stored as a styled
-scripture range.
+double curly brackets, such as "We {{sing}} with joy", is stored as a styled
+highlight range.
 """
 
 import html
@@ -46,7 +46,7 @@ class ChordPosition:
 
 @dataclass
 class ScriptureSpan:
-    """A styled scripture range in the visible lyric text."""
+    """A styled highlight range in the visible lyric text."""
 
     start: int
     end: int
@@ -54,7 +54,7 @@ class ScriptureSpan:
 
 @dataclass
 class ChordProLine:
-    """Parsed ChordPro line with lyrics, chords, and scripture spans."""
+    """Parsed ChordPro line with lyrics, chords, and highlight spans."""
 
     text: str
     chords: list[ChordPosition]
@@ -71,18 +71,19 @@ _SCRIPTURE_TOKEN_RE = re.compile(r"\{\{(.+?)\}\}")
 
 
 def tokenize_chordpro(raw_line: str) -> list[Token]:
-    """Split ChordPro line into chord, scripture, and text tokens.
+    """Split ChordPro line into chord, highlight, and text tokens.
 
-    Parses notation like "[G]For {{God}} so loved" into a sequence of
-    Text, Chord, and Scripture tokens. Scripture token values contain the
-    text inside the double curly brackets.
+    Parses notation like "[G]We {{sing}} with [C]joy" into a sequence of
+    Text, Chord, and Highlight tokens. Highlight tokens use
+    ``TokenType.SCRIPTURE``. Highlight token values contain the text inside
+    the double curly brackets.
 
     Args:
         raw_line: ChordPro-formatted string with chords in brackets and
-            scripture text in double curly brackets.
+            highlighted lyric text in double curly brackets.
 
     Returns:
-        List of Token objects (Text, Chord, or Scripture).
+        List of Token objects (Text, Chord, or highlight tokens).
 
     Example:
         >>> tokenize_chordpro("Who [Bm]else commands")
@@ -117,17 +118,17 @@ def _tokenize(raw_line: str, *, include_scripture: bool) -> list[Token]:
 
 
 def calculate_positions(tokens: list[Token]) -> ChordProLine:
-    """Calculate character positions for chords and scripture spans.
+    """Calculate character positions for chords and highlight spans.
 
     Converts tokens into a ChordProLine with plain visible text, positioned
-    chords, and styled scripture ranges. Chords inside a scripture span keep
+    chords, and styled highlight ranges. Chords inside a highlight span keep
     their positions relative to the visible text.
 
     Args:
         tokens: List of Token objects from tokenize_chordpro().
 
     Returns:
-        ChordProLine with text, positioned chords, and scripture spans.
+        ChordProLine with text, positioned chords, and highlight spans.
 
     Example:
         >>> tokens = [Token(TEXT, "Who "), Token(CHORD, "Bm"), Token(TEXT, "else")]
@@ -170,23 +171,26 @@ def calculate_positions(tokens: list[Token]) -> ChordProLine:
 def parse_chordpro(raw_line: str) -> ChordProLine:
     """Parse ChordPro notation into structured data (main entry point).
 
-    Converts ChordPro notation like "[G]For {{God}} so loved" into a
-    ChordProLine with plain text, positioned chord symbols, and scripture
+    Converts ChordPro notation like "[G]We {{sing}} with [C]joy" into a
+    ChordProLine with plain text, positioned chord symbols, and highlight
     ranges.
 
     Args:
         raw_line: ChordPro-formatted string with chords in brackets and
-            scripture text in double curly brackets.
+            highlighted lyric text in double curly brackets.
 
     Returns:
-        ChordProLine with text, positioned chords, and scripture spans.
+        ChordProLine with text, positioned chords, and highlight spans.
 
     Example:
-        >>> parse_chordpro("[G]For {{God}} so loved")
+        >>> parse_chordpro("[G]We {{sing}} with [C]joy")
         ChordProLine(
-            text="For God so loved",
-            chords=[ChordPosition(chord="G", position=0)],
-            scriptures=[ScriptureSpan(start=4, end=7)]
+            text="We sing with joy",
+            chords=[
+                ChordPosition(chord="G", position=0),
+                ChordPosition(chord="C", position=13),
+            ],
+            scriptures=[ScriptureSpan(start=3, end=7)]
         )
     """
     logger.debug(f"Parsing ChordPro line: {raw_line}")
@@ -247,7 +251,7 @@ def _clamp_position(value: object, max_pos: int) -> int:
 def _clamped_span(
     span: ScriptureSpan, max_pos: int
 ) -> tuple[int, int] | None:
-    """Return clamped ``(start, end)`` for a non-empty scripture span."""
+    """Return clamped ``(start, end)`` for a non-empty highlight span."""
     try:
         start = _clamp_position(span.start, max_pos)
         end = _clamp_position(span.end, max_pos)
@@ -261,7 +265,7 @@ def _clamped_span(
 def _merged_scripture_ranges(
     text_length: int, scriptures: list[ScriptureSpan] | None
 ) -> list[tuple[int, int]]:
-    """Clamp and merge overlapping or adjacent scripture ranges."""
+    """Clamp and merge overlapping or adjacent highlight ranges."""
     ranges: list[tuple[int, int]] = []
     for span in scriptures or []:
         clamped = _clamped_span(span, text_length)
@@ -302,14 +306,14 @@ def reconstruct_brackets(line: ChordProLine) -> str:
     """Reconstruct ChordPro notation from parsed data.
 
     Converts a ChordProLine back into ChordPro format with ``[Chord]``
-    brackets and ``{{scripture}}`` markers. This enables round-trip
+    brackets and ``{{highlight}}`` markers. This enables round-trip
     conversion: parse → reconstruct → parse.
 
     Args:
-        line: ChordProLine with text, positioned chords, and scripture spans.
+        line: ChordProLine with text, positioned chords, and highlight spans.
 
     Returns:
-        ChordPro-formatted string with chords in brackets and scripture
+        ChordPro-formatted string with chords in brackets and highlighted
         text in double curly brackets.
 
     Example:
@@ -322,7 +326,7 @@ def reconstruct_brackets(line: ChordProLine) -> str:
 
     for index, chord_pos in enumerate(line.chords):
         position = _clamp_position(chord_pos.position, len(text))
-        # Priority 1: chords sit between a closing and an opening scripture
+        # Priority 1: chords sit between a closing and an opening highlight
         # marker at the same visible position.
         events.append((position, 1, index, f"[{chord_pos.chord}]"))
 
@@ -343,7 +347,7 @@ def reconstruct_scripture_markup(
     text: str,
     scriptures: list[ScriptureSpan] | None = None,
 ) -> str:
-    """Reinsert ``{{...}}`` markers around scripture spans in plain text."""
+    """Reinsert ``{{...}}`` markers around highlight spans in plain text."""
     text = text or ""
     events: list[tuple[int, int, int, str]] = []
     for index, (start, end) in enumerate(
@@ -358,7 +362,7 @@ def format_scripture_html(
     text: str,
     scriptures: list[ScriptureSpan] | None = None,
 ) -> str:
-    """Escape lyric text and wrap scripture spans in styled HTML.
+    """Escape lyric text and wrap highlight spans in styled HTML.
 
     Overlapping or adjacent spans merge into one ``<span class="scripture">``
     block. Out-of-range positions are clamped to the visible text so malformed
@@ -384,7 +388,7 @@ def format_scripture_html(
 
 
 def scripture_spans_from_payload(raw_spans: object) -> list[ScriptureSpan]:
-    """Build scripture spans from a YAML/JSON ``scriptures`` list."""
+    """Build highlight spans from a YAML/JSON ``scriptures`` list."""
     if not isinstance(raw_spans, (list, tuple)):
         return []
 
@@ -453,7 +457,7 @@ def _format_text_slice_html(
     end: int,
     scriptures: list[ScriptureSpan] | None,
 ) -> str:
-    """Format a text slice, translating scripture spans to slice offsets."""
+    """Format a text slice, translating highlight spans to slice offsets."""
     relative_spans: list[ScriptureSpan] = []
     for span in scriptures or []:
         clamped = _clamped_span(span, len(text))
@@ -479,7 +483,7 @@ def pretty_print_chordpro(line: ChordProLine, format: str = "html") -> str:
     different output targets (HTML slides, terminal, round-trip conversion).
 
     Args:
-        line: ChordProLine with text, positioned chords, and scripture spans
+        line: ChordProLine with text, positioned chords, and highlight spans
         format: Output format - "html", "plain", or "chordpro"
 
     Returns:
@@ -489,14 +493,14 @@ def pretty_print_chordpro(line: ChordProLine, format: str = "html") -> str:
         ValueError: If format is not one of the supported options
 
     Examples:
-        >>> line = ChordProLine(text="Amazing grace", chords=[ChordPosition("G", 0)])
+        >>> line = ChordProLine(text="Morning light", chords=[ChordPosition("G", 0)])
         >>> pretty_print_chordpro(line, "html")
-        '<span class="chord">G</span>Amazing grace'
+        '<span class="chord">G</span>Morning light'
         >>> pretty_print_chordpro(line, "chordpro")
-        '[G]Amazing grace'
+        '[G]Morning light'
         >>> print(pretty_print_chordpro(line, "plain"))
         G
-        Amazing grace
+        Morning light
     """
     if format == "chordpro":
         # Reconstruct bracket notation for round-trip
@@ -506,7 +510,7 @@ def pretty_print_chordpro(line: ChordProLine, format: str = "html") -> str:
         # Generate HTML with <span class="chord"> tags. Each chord goes
         # through ``format_chord_html`` so its components render prettily
         # (extensions as ``<sup>``, slash-bass in ``<span class="bass">``,
-        # accidentals as ``\u266f`` / ``\u266d`` music typography). Scripture
+        # accidentals as ``\u266f`` / ``\u266d`` music typography). Highlight
         # spans in the lyric text become ``<span class="scripture">`` blocks.
         result: list[str] = []
         text = line.text or ""
@@ -516,7 +520,7 @@ def pretty_print_chordpro(line: ChordProLine, format: str = "html") -> str:
 
         for chord_pos in sorted_chords:
             position = max(last_pos, _clamp_position(chord_pos.position, len(text)))
-            # Add text before chord (HTML-escaped, with scripture styling)
+            # Add text before chord (HTML-escaped, with highlight styling)
             if position > last_pos:
                 result.append(
                     _format_text_slice_html(
@@ -532,7 +536,7 @@ def pretty_print_chordpro(line: ChordProLine, format: str = "html") -> str:
             result.append(format_chord_html(chord_pos.chord))
             last_pos = position
 
-        # Add remaining text (HTML-escaped, with scripture styling)
+        # Add remaining text (HTML-escaped, with highlight styling)
         if last_pos < len(text):
             result.append(
                 _format_text_slice_html(

@@ -300,9 +300,9 @@
             this.sectionsContainer = this._element('div', 'song-editor__sections');
             form.appendChild(this._sectionTitle('Lyrics and Chords'));
             const lyricsHint = this._element('p', 'editor-description');
-            lyricsHint.textContent = 'Put chords in square brackets before the syllable that changes, and wrap scripture text in double curly brackets, for example: ';
+            lyricsHint.textContent = 'Put chords in square brackets before the syllable that changes, and wrap highlighted lyric text in double curly brackets, for example: ';
             const lyricsHintExample = this._element('code');
-            lyricsHintExample.textContent = '[G]Amazing {{grace}}';
+            lyricsHintExample.textContent = '[G]We {{sing}} with [C]joy';
             lyricsHint.appendChild(lyricsHintExample);
             form.appendChild(lyricsHint);
             const splitHint = this._element('p', 'song-editor__section-hint');
@@ -1391,7 +1391,7 @@
             const events = [];
             // Server positions count Unicode code points. Convert them to
             // JavaScript UTF-16 string offsets so emoji and other non-BMP
-            // characters do not shift chord or scripture boundaries.
+            // characters do not shift chord or highlight boundaries.
             const codePointOffsets = [0];
             for (const character of text) {
                 codePointOffsets.push(

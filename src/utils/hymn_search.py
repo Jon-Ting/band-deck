@@ -1,4 +1,4 @@
-"""Search public-domain hymn chord charts on WorshipChordBook."""
+"""Search public-domain traditional-song chord charts on WorshipChordBook."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def _render_chord_line(
     semitones: int,
     use_flats: bool,
 ) -> tuple[str, str]:
-    """Return the aligned chord row and lyric row for one hymn line."""
+    """Return the aligned chord row and lyric row for one song line."""
     lyric_parts: list[str] = []
     chords: list[tuple[int, str]] = []
     lyric_length = 0
@@ -166,7 +166,7 @@ def parse_hymn_page(
     target_key: str | None = None,
     source_url: str,
 ) -> dict[str, Any] | None:
-    """Parse one WorshipChordBook hymn page into the shared result shape."""
+    """Parse one WorshipChordBook song page into the shared result shape."""
     soup = BeautifulSoup(html, "html.parser")
     title_element = soup.select_one(".song-show-title")
     title = title_element.get_text(" ", strip=True) if title_element else ""
@@ -282,10 +282,10 @@ def _search_worship_chord_book(
             False,
         )
     except requests.RequestException as exc:
-        logger.info("Hymn search failed for %r: %s", song_name, exc)
+        logger.info("Traditional-song search failed for %r: %s", song_name, exc)
         return None, False
     except Exception as exc:  # noqa: BLE001 - keep source failures as None
-        logger.error("Error parsing hymn search data: %s", exc)
+        logger.error("Error parsing traditional-song search data: %s", exc)
         return None, False
 
 
@@ -294,7 +294,7 @@ def search_hymn_lyrics(
     artist: str = "",
     target_key: str | None = None,
 ) -> dict[str, Any] | None:
-    """Search the lyrics-only hymn fallback."""
+    """Search the lyrics-only traditional-song fallback."""
     return search_lyricshymn(
         song_name, artist=artist, target_key=target_key
     )
@@ -307,7 +307,7 @@ def search_hymn(
     *,
     include_lyrics: bool = True,
 ) -> dict[str, Any] | None:
-    """Search public hymn sources and return one exact title match."""
+    """Search public traditional-song sources and return one exact title match."""
     result, stop_fallback = _search_worship_chord_book(
         song_name, artist=artist, target_key=target_key
     )

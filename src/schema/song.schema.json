@@ -201,7 +201,7 @@
           "items": {
             "$ref": "#/$defs/scriptureSpan"
           },
-          "description": "Styled scripture text ranges in the visible lyric text (written as {{text}} in ChordPro input)"
+          "description": "Styled highlighted lyric ranges in the visible lyric text (written as {{text}} in ChordPro input)"
         }
       }
     },

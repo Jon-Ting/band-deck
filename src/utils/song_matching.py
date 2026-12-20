@@ -157,7 +157,7 @@ def display_artist(value: Any) -> str:
 
 
 def is_generic_artist(value: Any) -> bool:
-    """Return whether an artist value is a family or hymnbook label.
+    """Return whether an artist value is a family or songbook label.
 
     Generic labels do not restrict matches to one writer or performer.
     """

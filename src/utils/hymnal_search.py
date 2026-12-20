@@ -1,4 +1,4 @@
-"""Search public hymn chord charts on Hymnal.net."""
+"""Search public traditional-song chord charts on Hymnal.net."""
 
 from __future__ import annotations
 
@@ -286,7 +286,7 @@ def parse_hymnal_page(
     target_key: str | None = None,
     source_url: str,
 ) -> dict[str, Any] | None:
-    """Parse one Hymnal.net hymn page into the shared result shape."""
+    """Parse one Hymnal.net song page into the shared result shape."""
     soup = BeautifulSoup(html or "", "html.parser")
     title, original_key, authors = _page_metadata(soup)
     if not title or not title_matches(title, song_name):
@@ -334,7 +334,7 @@ def search_hymnal(
     artist: str = "",
     target_key: str | None = None,
 ) -> dict[str, Any] | None:
-    """Search Hymnal.net for one exact hymn title with chords."""
+    """Search Hymnal.net for one exact song title with chords."""
     try:
         response = requests.get(
             SEARCH_URL,

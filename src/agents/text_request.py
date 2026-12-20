@@ -13,10 +13,10 @@ def parse_free_text_request(text: str) -> dict[str, Any]:
     """Extract simple request fields from text without AI.
 
     Handles common forms such as:
-    - ``Make a musician deck for Amazing Grace in G``
-    - ``Make an audience deck for Amazing Grace in G``
-    - ``Amazing Grace by Traditional in G``
-    - ``Amazing Grace``
+    - ``Make a musician deck for Morning Light in G``
+    - ``Make an audience deck for Morning Light in G``
+    - ``Morning Light by Traditional in G``
+    - ``Morning Light``
 
     Unknown wording stays in the song field; the caller can ask a question
     when the result is not clear enough.

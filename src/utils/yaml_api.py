@@ -65,11 +65,11 @@ _FIELD_INFO = {
     "text": ("Lyric text", "Add the words to sing on this line."),
     "chords": ("Chords", "Add chord entries with a chord symbol and position."),
     "scriptures": (
-        "Scripture spans",
-        "Add start and end character positions for each scripture range.",
+        "Highlight spans",
+        "Add start and end character positions for each highlighted lyric range.",
     ),
-    "start": ("Scripture start", "Use a zero-based character index in the lyric text."),
-    "end": ("Scripture end", "Use a character index after the scripture text."),
+    "start": ("Highlight start", "Use a zero-based character index in the lyric text."),
+    "end": ("Highlight end", "Use a character index after the highlighted text."),
     "chord": ("Chord symbol", CHORD_FORMAT_GUIDE),
     "position": (
         "Chord position",
@@ -268,9 +268,9 @@ def _humanize_schema_error(error: Any) -> str:
         if field == "position":
             return "Chord position cannot be negative. Use 0 for the start of the line."
         if field == "start":
-            return "Scripture start cannot be negative. Use a zero-based character index in the lyric text."
+            return "Highlight start cannot be negative. Use a zero-based character index in the lyric text."
         if field == "end":
-            return "Scripture end must be after its start. Use a character index after the scripture text."
+            return "Highlight end must be after its start. Use a character index after the highlighted text."
         if field == "repeat":
             return "Section repeat must be at least 1."
         return f"{label} must be at least {error.validator_value}."
@@ -406,7 +406,7 @@ def song_yaml_to_dict(song: SongYAML) -> dict[str, Any]:
 
 
 def _scripture_span_errors(song_yaml: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return cross-field errors for scripture spans.
+    """Return cross-field errors for highlight spans.
 
     JSON Schema checks integer types and non-negative indexes. These checks
     also require a non-empty range that stays inside the lyric text.
@@ -453,7 +453,7 @@ def _scripture_span_errors(song_yaml: dict[str, Any]) -> list[dict[str, Any]]:
                     errors.append(
                         {
                             "message": (
-                                f"Scripture span in {location} must end after its "
+                                f"Highlight span in {location} must end after its "
                                 "start. Add a non-empty range."
                             ),
                             "path": path,
@@ -464,7 +464,7 @@ def _scripture_span_errors(song_yaml: dict[str, Any]) -> list[dict[str, Any]]:
                     errors.append(
                         {
                             "message": (
-                                f"Scripture span in {location} ends at {end}, past "
+                                f"Highlight span in {location} ends at {end}, past "
                                 f"the end of the lyric text ({len(text)} characters)."
                             ),
                             "path": path,

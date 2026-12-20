@@ -63,7 +63,7 @@ class SongYAML:
 
 
 def song_to_dict(song: SongYAML) -> dict[str, Any]:
-    """Return a YAML/JSON-ready song dict, omitting empty scripture lists."""
+    """Return a YAML/JSON-ready song dict, omitting empty highlight lists."""
     data = asdict(song)
     sections = data.get("sections")
     if isinstance(sections, dict):

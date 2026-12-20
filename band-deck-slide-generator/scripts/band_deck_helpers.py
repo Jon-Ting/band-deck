@@ -228,7 +228,7 @@ def render_chordpro_line(line: Any) -> str:
     if not source:
         return ""
 
-    # Remove ``{{scripture}}`` markers first, then match valid bracketed
+    # Remove ``{{highlight}}`` markers first, then match valid bracketed
     # chords against the visible text. Invalid bracket tokens such as
     # ``[C D]`` stay in the lyric row, matching the portable package's
     # chord grammar.
