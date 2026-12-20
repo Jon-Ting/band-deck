@@ -39,14 +39,14 @@ All endpoints are registered under the `/api/` prefix. General API rate limiting
 
 ### `GET /api/search`
 
-Search for a song and return structured lyrics/chords. The app routes the search by artist: CityAlight, Sovereign Grace Music, and Emu Music aliases try Ultimate Guitar public chord charts first (with official lyrics-only fallback for CityAlight and Emu when no public chart exists, and official Sovereign Grace Music charts last for Sovereign Grace Music); empty or generic artist labels such as `Traditional`, `Mission Praise`, or `Believer's Hymnbook` try WorshipChordBook and Hymnal.net hymn chords first, then WorshipCommons, then Worship Together, then Ultimate Guitar, and use Lyrics Hymn lyrics last; other explicit artists keep Worship Together then WorshipCommons first, with Ultimate Guitar and hymns as fallbacks. Worship Together also uses its public site search for generic or empty artists when the direct URL fails. All sources match the title exactly (a trailing parenthetical subtitle on a numbered title is ignored), so a different song is not substituted. `&` and `and` are treated the same in titles and search queries. `source_name` reports which source matched (for example `Worship Together`, `WorshipCommons`, `Ultimate Guitar`, `WorshipChordBook`, `Hymnal.net`, `Lyrics Hymn`, `CityAlight`, `Emu Music`, or `Sovereign Grace Music`).
+Search for a song and return structured lyrics/chords. The app routes the search by artist: CityAlight, Sovereign Grace Music, and Emu Music aliases try Ultimate Guitar public chord charts first (with official lyrics-only fallback for CityAlight and Emu when no public chart exists, and official Sovereign Grace Music charts last for Sovereign Grace Music); empty or generic artist labels such as `Traditional`, `Mission Praise`, or `Believer's Hymnbook` try WorshipChordBook and Hymnal.net traditional-song chords first, then WorshipCommons, then Worship Together, then Ultimate Guitar, and use Lyrics Hymn lyrics last; other explicit artists keep Worship Together then WorshipCommons first, with Ultimate Guitar and traditional-song sources as fallbacks. Worship Together also uses its public site search for generic or empty artists when the direct URL fails. All sources match the title exactly (a trailing parenthetical subtitle on a numbered title is ignored), so a different song is not substituted. `&` and `and` are treated the same in titles and search queries. `source_name` reports which source matched (for example `Worship Together`, `WorshipCommons`, `Ultimate Guitar`, `WorshipChordBook`, `Hymnal.net`, `Lyrics Hymn`, `CityAlight`, `Emu Music`, or `Sovereign Grace Music`).
 
 **Query Parameters**
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|
 | `song` | ✅ | Song name (e.g. `Amazing Grace`) |
-| `artist` | ❌ | Artist name or hymnbook label (e.g. `Bethel`, `City Alight`, `Mission Praise`) |
+| `artist` | ❌ | Artist name or songbook label (e.g. `Bethel`, `City Alight`, `Mission Praise`) |
 | `key` | ❌ | Target key for transposition (e.g. `G`, `F#`, `Bb`) |
 
 **Example**
@@ -297,7 +297,7 @@ Build a plan for one goal and write a run record to `data/runs/<run_id>.json`. T
 ```
 
 - `goal` is optional and defaults to `G1`. Use `G2` (also `fix a deck` or `improve a deck`) to fix a deck. A G2 request needs either `request.song` (a SongYAML object), `request.song_yaml`, or `request.slide_id`.
-- Use `G3` (also `build a set` or `setlist`) to build a set from saved slides. A G3 request needs `request.slide_ids` (ordered saved slide ids) or `request.songs` (saved song titles, or a comma-separated string). Free text such as `Build a set with Amazing Grace and Holy Holy Holy` is parsed deterministically. Set `suggest_order: true` (or write `suggest an order`) to let AI propose the order when available; the order must be a full permutation of the resolved slides. An unknown or unclear song returns `status: "needs_input"`.
+- Use `G3` (also `build a set` or `setlist`) to build a set from saved slides. A G3 request needs `request.slide_ids` (ordered saved slide ids) or `request.songs` (saved song titles, or a comma-separated string). Free text such as `Build a set with Amazing Grace and Example Song` is parsed deterministically. Set `suggest_order: true` (or write `suggest an order`) to let AI propose the order when available; the order must be a full permutation of the resolved slides. An unknown or unclear song returns `status: "needs_input"`.
 - Use `G4` (also `check sources and rights`) to review sources and rights. A G4 request needs `request.song` / `request.song_yaml` (an open deck), `request.slide_id`, `request.slide_ids`, or `request.songs`. Free text such as `Check sources and rights for Amazing Grace` is parsed deterministically.
 - `mode` is optional and defaults to `BAND_DECK_AI_MODE` (`off` when unset). `assist` and `agent` use the AI provider when `BAND_DECK_AI_BASE_URL`, `BAND_DECK_AI_API_KEY`, and `BAND_DECK_AI_MODEL` are set. `assist` and `agent` are aliases today: both use the same fixed steps, AI roles, checks, limits, and approval gates. The model does not choose or call tools. Without a provider, the request uses deterministic planning for all steps and sets `fallback_reason`. When a provider is set, a failed AI step falls back for that step only, and later AI steps still use the provider.
 - `request` accepts form fields at the top level as well. Either `song` or free text in `text` is required to produce a plan. Simple free text such as `Make a musician deck for Amazing Grace in G` is parsed deterministically when AI is off.
@@ -388,12 +388,12 @@ The `content` field returned by `/api/search` is a plain-text string with sectio
 
 ```
 Verse 1
-G          Em         C          D
-I love You Lord       Oh I see Your goodness
+G       C    D       Em
+We sing with joy, we sing again
 
 Chorus
-G    D    Em   C
-All my life You have been faithful
+G  D     Em       C
+We share the road side by side
 ```
 
 Chord lines and lyric lines are space-aligned so chords appear directly above the corresponding syllables.

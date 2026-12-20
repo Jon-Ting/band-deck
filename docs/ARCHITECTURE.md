@@ -36,21 +36,21 @@ Flask App
 - **Does not** contain business logic.
 
 ### `src/utils/search.py`
-- Routes searches in `search_song()` by artist type: CityAlight, Sovereign Grace Music, and Emu Music aliases try public chord charts first (with official lyrics fallback for CityAlight and Emu when no chart exists, and official Sovereign Grace Music charts last for Sovereign Grace Music); generic or empty artists try public-domain hymn chord charts first, then WorshipCommons, then Worship Together, then Ultimate Guitar, with Lyrics Hymn as the last lyrics-only fallback; other explicit artists keep Worship Together then WorshipCommons first, with the new sources as fallbacks. New sources register their own fetch + parse helpers.
+- Routes searches in `search_song()` by artist type: CityAlight, Sovereign Grace Music, and Emu Music aliases try public chord charts first (with official lyrics fallback for CityAlight and Emu when no chart exists, and official Sovereign Grace Music charts last for Sovereign Grace Music); generic or empty artists try public-domain traditional-song chord charts first, then WorshipCommons, then Worship Together, then Ultimate Guitar, with Lyrics Hymn as the last lyrics-only fallback; other explicit artists keep Worship Together then WorshipCommons first, with the new sources as fallbacks. New sources register their own fetch + parse helpers.
 - Parses Worship Together `<div class="chord-pro-line">` / `<div class="chord-pro-segment">` elements to extract interleaved chord + lyric pairs, grouped into named sections. Retries a title-only slug after an artist slug returns 404, validates the page H1 title, and validates `cludo:writer` / `cludo:worshipLeader` / `cludo:ministry` metadata against an explicit artist. For generic or empty artists, a failed direct slug falls back to Worship Together's public Cludo search and checks each result page title and metadata.
 - Transposes chords: reads the original key from source metadata (`<meta property="cludo:originalKey">` for Worship Together), calculates semitone shift, and rewrites each chord symbol.
 - Returns a plain dict with an optional `source_name` and optional `license_number`; knows nothing about PowerPoint or HTTP.
 
 ### `src/utils/song_matching.py`
-- Shared title and artist normalisation for search sources: punctuation/case folding, digit-group folding (`10,000` / `10000`), `&`/`and` folding, artist aliases (`City Alight` → `CityAlight`, `Sovereign Grace` → `Sovereign Grace Music`, `Emu` → `Emu Music`), and generic/hymnbook labels (`Traditional`, `Mission Praise`, `Believer's Hymnbook`, and similar).
-- Provides exact title matching (ignoring a trailing parenthetical subtitle on a numbered title such as `Psalm 23 (The Lord's My Shepherd)`, while two different subtitles do not match), `query_title()` for search requests so `&` and `and` search the same, and artist matching so a search does not return a different song.
+- Shared title and artist normalisation for search sources: punctuation/case folding, digit-group folding (`10,000` / `10000`), `&`/`and` folding, artist aliases (`City Alight` → `CityAlight`, `Sovereign Grace` → `Sovereign Grace Music`, `Emu` → `Emu Music`), and generic/songbook labels (`Traditional`, `Mission Praise`, `Believer's Hymnbook`, and similar).
+- Provides exact title matching (ignoring a trailing parenthetical subtitle on a numbered title such as `10,000 Miles (Live Version)`, while two different subtitles do not match), `query_title()` for search requests so `&` and `and` search the same, and artist matching so a search does not return a different song.
 
 ### `src/utils/ultimate_guitar_search.py`
 - Searches Ultimate Guitar with the song title plus canonical artist, filters to public `Chords` results with an exact title and matching artist, and reads the embedded `.js-store` JSON.
 - Converts `[tab]` / `[ch]` content, inline chord tags, CRLF line endings, repeat markers, and section headers into the shared sectioned plain-text shape, with transposition when the source key is known.
 
 ### `src/utils/hymn_search.py`
-- Searches public-domain hymns on WorshipChordBook first, then Hymnal.net for chord charts, with an optional Lyrics Hymn lyrics-only fallback. It accepts an exact title match (plus writer match for a non-generic artist) and parses the chart HTML into the shared sectioned plain-text shape.
+- Searches public-domain traditional songs on WorshipChordBook first, then Hymnal.net for chord charts, with an optional Lyrics Hymn lyrics-only fallback. It accepts an exact title match (plus writer match for a non-generic artist) and parses the chart HTML into the shared sectioned plain-text shape.
 - Transposes each chord token from the chart's key metadata when a target key is requested.
 
 ### `src/utils/hymnal_search.py`
@@ -58,7 +58,7 @@ Flask App
 - Uses the displayed chord key from the page so transposition matches the chart content, and records the lyricist/composer when present.
 
 ### `src/utils/lyricshymn_search.py`
-- Searches Lyrics Hymn for hymn lyrics when no chord chart is found, and splits the lyrics into numbered verse sections.
+- Searches Lyrics Hymn for traditional-song lyrics when no chord chart is found, and splits the lyrics into numbered verse sections.
 - Checks the songbook name against an explicit artist and returns lyrics-only results with no key.
 
 ### `src/utils/official_lyrics_search.py`
@@ -146,14 +146,12 @@ Flask App
 ### `content` String Format
 ```
 Verse 1
-G          Em
-I love You Lord
-C          D
-For Your mercy never fails me
+G       C    D       Em
+We sing with joy, we sing again
 
 Chorus
-G    D    Em   C
-All my life    You have been faithful
+G  D     Em       C
+We share the road side by side
 ```
 
 ---

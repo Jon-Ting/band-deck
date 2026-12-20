@@ -55,14 +55,14 @@ Dynamically determine column count (2–4) and font size (4–10pt) by iterating
 **Status**: Active
 
 ### Context
-The scraped `<h1>` title often differs from what users search for. For example, searching "10000 Reasons" returns a page titled "10,000 Reasons (Bless the Lord)".
+The scraped `<h1>` title often differs from what users search for. For example, searching "10000 Miles" returns a page titled "10,000 Miles (Live)".
 
 ### Decision
 Store and display the user's original search string as `search_name`, preferring it over `title` for slide headings and filenames.
 
 ### Rationale
 - Musicians search by the name they know. The slide should match their expectation.
-- Snake-cased `search_name` makes filenames predictable (e.g. `10000_reasons.pptx`).
+- Snake-cased `search_name` makes filenames predictable (e.g. `10000_miles.pptx`).
 
 ### Trade-offs
 - If a user misspells the song name, the slide title will also be misspelled.
@@ -217,7 +217,7 @@ Phase 2 adds AI assistance to the G1 song-to-deck flow: parsing unclear free-tex
 **Status**: Active
 
 ### Context
-Worship Together has no page for the traditional "Amazing Grace", so the G1 run stopped at song research. Also, Marp was installed under an `nvm` Node.js 24 directory, but the `marp` command used the old system Node.js 12 and failed.
+Worship Together has no page for a traditional song, so the G1 run stopped at song research. Also, Marp was installed under an `nvm` Node.js 24 directory, but the `marp` command used the old system Node.js 12 and failed.
 
 ### Decision
 - Add WorshipCommons (ChurchApps) as a second public source in `src/utils/worship_commons_search.py`. `search_song()` tries Worship Together first and then WorshipCommons.
@@ -280,7 +280,7 @@ Users could save slides and compile selected slides by hand, but the agent layer
 ### Rationale
 - Order suggestions and rights facts stay checked by deterministic code. AI cannot add songs, reorder to a partial list, or mark a licence as approved.
 - Both new side effects (compile and export) follow the same approval gate as save and fix apply.
-- Exports are plain JSON so they can be read, stored, or attached to a service plan.
+- Exports are plain JSON so they can be read, stored, or attached to a rehearsal or event plan.
 
 ### Trade-offs
 - Title matching is simple. Two saved slides with the same title return a question; the user must use a slide id.
@@ -370,51 +370,51 @@ The agentic plan described `assist` and `agent` as different modes, but the impl
 
 ---
 
-## ADR-016 — Expanded search sources for CityAlight, Sovereign Grace Music, Emu Music, and hymns
+## ADR-016 — Expanded search sources for CityAlight, Sovereign Grace Music, Emu Music, and traditional songs
 
 **Date**: December 16, 2026  
 **Status**: Active
 
 ### Context
-Users want songs from CityAlight, Sovereign Grace Music, Emu Music, and older hymns such as those in Believer's Hymnbook or Mission Praise, in addition to the existing Hillsong, Chris Tomlin, and Phil Wickham coverage. The existing search only tried Worship Together and WorshipCommons, and the Worship Together artist slug failed for some songs whose page uses a shorter slug.
+Users want songs from CityAlight, Sovereign Grace Music, Emu Music, and older traditional songs from songbooks such as Believer's Hymnbook or Mission Praise, in addition to the existing Hillsong, Chris Tomlin, and Phil Wickham coverage. The existing search only tried Worship Together and WorshipCommons, and the Worship Together artist slug failed for some songs whose page uses a shorter slug.
 
 ### Decision
 - Add Ultimate Guitar public chord-chart search in `src/utils/ultimate_guitar_search.py`. It requires an exact title and a matching artist (unless the artist is generic), skips private and marketing duplicates, parses embedded `.js-store` JSON, and converts `[tab]`/`[ch]` content into the shared sectioned plain-text shape with transposition when the source key is known.
-- Add WorshipChordBook public-domain hymn search in `src/utils/hymn_search.py`. It accepts an exact title match plus writer match for a non-generic artist, parses the chart HTML into aligned chord/lyric rows, and transposes from the chart's key metadata.
+- Add WorshipChordBook public-domain traditional-song search in `src/utils/hymn_search.py`. It accepts an exact title match plus writer match for a non-generic artist, parses the chart HTML into aligned chord/lyric rows, and transposes from the chart's key metadata.
 - Add lyrics-only fallbacks from official CityAlight and Emu Music pages in `src/utils/official_lyrics_search.py` for songs that have no public chord chart. They drop credits and metadata, keep repeated section names distinct, and record CCLI numbers when present.
 - Add `src/utils/song_matching.py` for shared title/artist normalisation, known aliases (`City Alight` → `CityAlight`, `Sovereign Grace` → `Sovereign Grace Music`, `Emu` → `Emu Music`), and generic labels (`Traditional`, `Mission Praise`, `Believer's Hymnbook`, and similar).
-- Route searches in `search_song()`: CityAlight, Sovereign Grace Music, and Emu Music aliases try Ultimate Guitar first (with CityAlight/Emu official lyrics as the next fallback); empty or generic artists try hymns first; other explicit artists keep Worship Together then WorshipCommons first, with Ultimate Guitar and hymns as fallbacks.
-- Keep the existing search-result shape unchanged, with optional `license_number` from new sources. Retry a title-only Worship Together slug after an artist-slug 404, and reject it when the page writer/worship-leader metadata does not match an explicit artist.
+- Route searches in `search_song()`: CityAlight, Sovereign Grace Music, and Emu Music aliases try Ultimate Guitar first (with CityAlight/Emu official lyrics as the next fallback); empty or generic artists try traditional-song sources first; other explicit artists keep Worship Together then WorshipCommons first, with Ultimate Guitar and traditional-song sources as fallbacks.
+- Keep the existing search-result shape unchanged, with optional `license_number` from new sources. Retry a title-only Worship Together slug after an artist-slug 404, and reject it when the page writer or `cludo:worshipLeader` metadata does not match an explicit artist.
 
 ### Rationale
-- The new sources cover the requested artists and older hymns without changing the UI or the downstream YAML, validation, or rendering pipeline.
-- Exact title and artist checks prevent substituting a different song, which matters when a query has no artist or uses a hymnbook label.
+- The new sources cover the requested artists and older traditional songs without changing the UI or the downstream YAML, validation, or rendering pipeline.
+- Exact title and artist checks prevent substituting a different song, which matters when a query has no artist or uses a songbook label.
 - Routing by artist type keeps mainstream searches on the existing sources and adds extra requests only where they are likely to help.
 
 ### Trade-offs
 - New sources depend on third-party HTML and JSON shapes, which can change without notice; a failed or malformed response returns `None` and the next source is tried.
 - CityAlight and Emu Music fallback results are lyrics-only when no public chord chart exists.
-- Hymn sources return public-domain charts; copyrighted modern songs still depend on the public chord sources and the user's own licence.
+- Traditional-song sources return public-domain charts; copyrighted modern songs still depend on the public chord sources and the user's own licence.
 
 ---
 
-## ADR-017 — Fix Mission Praise `Psalm 23`, add official Sovereign Grace Music charts, and fold `&`/`and`
+## ADR-017 — Fix Mission Praise title matching, add official Sovereign Grace Music charts, and fold `&`/`and`
 
 **Date**: December 16, 2026  
 **Status**: Active
 
 ### Context
-A `Psalm 23` search with the generic `Mission Praise` label matched the wrong Worship Together page because the direct artist and title slugs did not find the Stuart Townend page (`Psalm 23 (The Lord's My Shepherd)`). Five Sovereign Grace Music songs had no usable public chart from the existing sources. A CityAlight search for `The Battle & The Blessing` failed on Ultimate Guitar because the `&` was dropped from the query, while `and` found the chart.
+A search with the generic `Mission Praise` label matched the wrong Worship Together page because the direct artist and title slugs did not find the correct artist page. Five Sovereign Grace Music songs had no usable public chart from the existing sources. A CityAlight search for a title with `&` failed on Ultimate Guitar because the `&` was dropped from the query, while `and` found the chart.
 
 ### Decision
 - Add `query_title()` in `src/utils/song_matching.py` to replace `&` with `and`, and use it for search queries and URL slugs in all sources.
-- Let `title_matches()` ignore a trailing parenthetical subtitle on a numbered title, so `Psalm 23` matches `Psalm 23 (The Lord's My Shepherd)`, while still rejecting extra non-parenthetical words and two different parenthetical subtitles.
+- Let `title_matches()` ignore a trailing parenthetical subtitle on a numbered title, so `10,000 Miles` matches `10,000 Miles (Live Version)`, while still rejecting extra non-parenthetical words and two different parenthetical subtitles.
 - Validate the Worship Together page H1 title with `title_matches()`. For generic or empty artists only, fall back to Worship Together's public Cludo search when the direct slugs fail or do not match, and check each result page title and artist metadata.
 - Add `src/utils/sovereign_grace_search.py` using the official Sovereign Grace Music WordPress search API and official song pages. Prefer ChordPro, then Guitar Chart PDF, Lead Sheet, and Piano/Score. Parse PDF charts with `pdfminer.six` character coordinates, transpose to the target key, and record the chart key and CCLI number.
 - Add `sovereign_grace` last in the Sovereign Grace Music routing order so existing public chart matches keep priority.
 
 ### Rationale
-- Using the site's own search avoids guessing slugs for hymnbook labels and still rejects a page with a different title or artist.
+- Using the site's own search avoids guessing slugs for songbook labels and still rejects a page with a different title or artist.
 - Official Sovereign Grace Music charts fill the missing-song gap with accurate chords and keys.
 - Normalising `&` to `and` makes both spellings return the same chart without changing title matching rules.
 
@@ -431,15 +431,15 @@ A `Psalm 23` search with the generic `Mission Praise` label matched the wrong Wo
 **Status**: Active
 
 ### Context
-WorshipChordBook has no match for several Believer's Hymnbook songs, including `Abba, Father! We Approach Thee`, `A Mind at Perfect Peace with God`, and `A Rock That Stands For Ever`. Hymnal.net has public chord charts for the first two, and Lyrics Hymn has the Believer's Hymnbook lyrics for all three.
+WorshipChordBook has no match for several songs with the Believer's Hymnbook label. Hymnal.net has public chord charts for some of them, and Lyrics Hymn has the Believer's Hymnbook lyrics for all of them.
 
 ### Decision
 - Add `src/utils/hymnal_search.py` to search Hymnal.net and parse its verse chord containers into aligned chord/lyric rows. Use the displayed chord key from the page so transposition matches the chart content.
 - Add `src/utils/lyricshymn_search.py` to search Lyrics Hymn and return sectioned lyrics-only results when no chord chart is found.
-- Keep `search_hymn()` as the hymn entry point and try WorshipChordBook, then Hymnal.net, then Lyrics Hymn. Stop after a WorshipChordBook artist mismatch so an explicit wrong artist does not fall through to another source.
+- Keep `search_hymn()` as the traditional-song entry point and try WorshipChordBook, then Hymnal.net, then Lyrics Hymn. Stop after a WorshipChordBook artist mismatch so an explicit wrong artist does not fall through to another source.
 
 ### Rationale
-- Hymnal.net provides chords for most missing hymns, and Lyrics Hymn covers the remaining titles with clean verse lyrics.
+- Hymnal.net provides chords for most missing traditional songs, and Lyrics Hymn covers the remaining titles with clean verse lyrics.
 - Keeping the fallback order inside `search_hymn()` leaves the main search routing and result shape unchanged.
 
 ### Trade-offs
@@ -449,22 +449,22 @@ WorshipChordBook has no match for several Believer's Hymnbook songs, including `
 
 ---
 
-## ADR-019 — Prefer hymn chord charts before Lyrics Hymn
+## ADR-019 — Prefer traditional-song chord charts before Lyrics Hymn
 
 **Date**: December 17, 2026  
 **Status**: Active
 
 ### Context
-Mission Praise `Psalm 23` matched a Lyrics Hymn page for Don Moen's `Psalm 23`, before Worship Together could return the Stuart Townend chart. Mission Praise `Holy, Holy, Holy` matched short Golden Bells lyrics from a different hymn. The lyrics-only Lyrics Hymn fallback ran before the mainstream chord sources.
+A generic Mission Praise search matched a Lyrics Hymn page for a different song with the same title before Worship Together could return the correct chart. Another Mission Praise search matched short lyrics from a different song. The lyrics-only Lyrics Hymn fallback ran before the mainstream chord sources.
 
 ### Decision
-- Keep `search_hymn()` as the hymn entry point, with `include_lyrics=False` to skip the Lyrics Hymn fallback.
-- Route generic and empty artists through hymn chord charts (WorshipChordBook, Hymnal.net), then WorshipCommons, then Worship Together, then Ultimate Guitar, and use Lyrics Hymn last.
+- Keep `search_hymn()` as the traditional-song entry point, with `include_lyrics=False` to skip the Lyrics Hymn fallback.
+- Route generic and empty artists through traditional-song chord charts (WorshipChordBook, Hymnal.net), then WorshipCommons, then Worship Together, then Ultimate Guitar, and use Lyrics Hymn last.
 - Keep existing routing for explicit artists.
 
 ### Rationale
-- Chord charts should win over lyrics-only fallbacks for hymn queries.
-- WorshipCommons has the correct `Holy, Holy, Holy` hymn chart, and Worship Together has the Stuart Townend `Psalm 23` chart.
+- Chord charts should win over lyrics-only fallbacks for traditional-song queries.
+- Worship Together has the correct chart for the first case, and WorshipCommons has the correct traditional-song chart for the second case.
 - Believer's Hymnbook titles without a chord chart still reach the Lyrics Hymn fallback.
 
 ### Trade-offs

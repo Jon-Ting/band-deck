@@ -27,7 +27,7 @@ This is the central in-memory data structure passed between the registered scrap
 
 > The legacy `pptx_preview` field has been retired. The live editor now drives its preview pane from the rendered HTML returned by `POST /api/preview` (which embeds the same section/line structure internally).
 
-> **Note**: `search_name` is preferred over `title` for display purposes (slide title, filename) because it reflects what the user typed, not what the scraper found. This allows searching "10000 Reasons" and getting a slide titled "10000 Reasons" even if the scraped title is "10,000 Reasons (Bless the Lord)".
+> **Note**: `search_name` is preferred over `title` for display purposes (slide title, filename) because it reflects what the user typed, not what the scraper found. This allows searching "10000 Miles" and getting a slide titled "10000 Miles" even if the scraped title is "10,000 Miles (Live)".
 
 ---
 
@@ -50,37 +50,39 @@ The `content` field is a plain-text string. Sections are separated by `\n\n`. Th
 **Example:**
 ```
 Verse 1
-G          Em         C          D
-I love You Lord       Oh I see Your goodness
+G       C    D       Em
+We sing with joy, we sing again
 
 Chorus
-G    D         Em        C
-All my life    You have been faithful
+G  D     Em       C
+We share the road side by side
 ```
 
 Chords are space-padded so they align directly above the syllable they apply to. This alignment is significant — `src/utils/marp_generator.py` keeps the padded spacing verbatim in the Marp markdown, and the embedded `<style>` block uses a monospace typeface for chord/lyric lines so CSS layout preserves the alignment in the rendered HTML.
 
 ---
 
-## Scripture Markup
+## Highlighted Lyric Markup
 
-Wrap scripture text in double curly brackets in lyric lines and in ChordPro input:
+Wrap part of a lyric in double curly brackets to highlight it in lyric lines and in ChordPro input. The data model keeps the field name `scriptures`, and slides use the `scripture` CSS class.
 
 ```
-For {{God}} so loved the world
-[G]For {{God}} so [C]loved
+We {{sing}} with joy today
+We [G]{{sing}} with [C]joy today
 ```
 
 Double brackets are used because square brackets already mark chords. A pair must be on the same line. Parsed lines keep the visible `text` (without brackets), positioned `chords`, and an optional `scriptures` list of character ranges:
 
 ```yaml
 lines:
-  - text: For God so loved
+  - text: We sing with joy today
     chords:
       - chord: G
-        position: 0
+        position: 3
+      - chord: C
+        position: 13
     scriptures:
-      - start: 4
+      - start: 3
         end: 7
 ```
 

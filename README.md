@@ -44,7 +44,7 @@ Band-Deck is a Flask web app for musicians, bands, teachers, and anyone who work
 
 The Band-Deck public instance is **password-protected and invitation-only**. There is no public sign-up.
 
-**Interested in using it?** [Email me at jonting97@gmail.com](mailto:jonting97@gmail.com?subject=Band-Deck%20access%20request&body=Hi%20Jonathan%2C%0A%0AI%27d%20like%20access%20to%20the%20hosted%20Band-Deck%20app.%0A%0AHow%20I%20plan%20to%20use%20it%3A%20) with a short note about how you plan to use Band-Deck — your band, group, rehearsals, or lessons. I will reply with the link and login details. When you open the link, your browser will ask for that username and password.
+**Interested in using it?** [Email me at jonting97@gmail.com](https://mail.google.com/mail/?view=cm&fs=1&to=jonting97@gmail.com&su=Band-Deck%20access%20request&body=Hi%20Jonathan%2C%0A%0AI%27d%20like%20access%20to%20the%20hosted%20Band-Deck%20app.%0A%0AHow%20I%20plan%20to%20use%20it%3A%20) with a short note about how you plan to use Band-Deck — your band, group, rehearsals, or lessons. I will reply with the link and login details. When you open the link, your browser will ask for that username and password.
 
 - **One shared library.** Everyone who logs in sees the same saved slides. Please do not save private or sensitive material.
 - **Small on purpose.** Access is limited so hosting stays affordable and the song sources are not overused. I may not be able to accept every request.

@@ -21,7 +21,7 @@ normalised_chordpro:
 - Preserve all user-supplied chords exactly unless asked to transpose.
 - Do not add missing lyrics or chords.
 - Convert inline chords to `[Chord]lyric` format.
-- Preserve scripture styling written as `{{scripture text}}`. Do not strip the double curly brackets or convert them to chords. For example, `[G]For {{God}} so loved` renders the words inside the double brackets with scripture styling.
+- Preserve highlighted lyric styling (the `scriptures` field and `.scripture` CSS class) written as `{{highlighted text}}`. Do not strip the double curly brackets or convert them to chords. For example, `We [G]{{sing}} with joy` highlights the word inside the double brackets.
 - **Use plain ASCII chord grammar (described below), not Unicode superscripts.** The shared grammar in `src/utils/chord_parser.py` recognises everything from `G` and `Bm` through `Bm7b5`, `G7b9`, `G7b9#11`, and `G7b9#11b13`. Unicode-typed chord text from older sources is normalised transparently on load.
 - Store instrumental progressions as bars when possible.
 - Split sections by musical function: intro, verse, pre-chorus, chorus, bridge, tag, ending.

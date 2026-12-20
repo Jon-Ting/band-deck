@@ -28,7 +28,7 @@ tests/
 ├── test_search_routing.py             ← Source routing and Worship Together title-only retry
 ├── test_song_matching.py              ← Title/artist normalisation and aliases
 ├── test_ultimate_guitar_search.py     ← Ultimate Guitar search and tab conversion
-├── test_hymn_search.py                ← Hymn search order, WorshipChordBook, and transposition
+├── test_hymn_search.py                ← Traditional-song search order, WorshipChordBook, and transposition
 ├── test_hymnal_search.py              ← Hymnal.net chord search and parsing
 ├── test_lyricshymn_search.py          ← Lyrics Hymn lyrics fallback
 ├── test_official_lyrics_search.py     ← CityAlight and Emu Music lyrics fallbacks
@@ -54,14 +54,14 @@ tests/
 
 ### Expanded search sources and routing
 
-- `tests/test_song_matching.py` — title/artist normalisation, `&`/`and` folding, trailing parenthetical title matching, artist aliases, and generic hymnbook labels.
+- `tests/test_song_matching.py` — title/artist normalisation, `&`/`and` folding, trailing parenthetical title matching, artist aliases, and generic songbook labels.
 - `tests/test_ultimate_guitar_search.py` — exact title/artist filtering, embedded JSON parsing, `[tab]`/`[ch]` conversion, repeat markers, transposition, and `&` query normalisation.
 - `tests/test_hymn_search.py` — WorshipChordBook search and chart parsing, transposition, artist mismatch, malformed pages, fallback order to Hymnal.net and Lyrics Hymn, and skipping the lyrics-only fallback.
 - `tests/test_hymnal_search.py` — Hymnal.net search, chord parsing, displayed-key transposition, combined chords, and artist/title checks.
 - `tests/test_lyricshymn_search.py` — Lyrics Hymn search, verse splitting, and artist/title checks.
 - `tests/test_official_lyrics_search.py` — CityAlight and Emu Music lyrics-only fallbacks, credits filtering, CCLI extraction, and page fallback.
 - `tests/test_sovereign_grace_search.py` — official Sovereign Grace Music search, chart selection, PDF row parsing, lead-sheet mid-row section splits, ChordPro parsing, transposition, and CCLI extraction.
-- `tests/test_search_routing.py` — source order for niche artists, hymnbook labels, Mission Praise `Psalm 23` and `Holy, Holy, Holy`, mainstream artists, Sovereign Grace Music official fallback, Worship Together title-only retry, and Worship Together search fallback for generic labels.
+- `tests/test_search_routing.py` — source order for niche artists, songbook labels, generic-title matching, mainstream artists, Sovereign Grace Music official fallback, Worship Together title-only retry, and Worship Together search fallback for generic labels.
 
 All of these tests mock `requests.get` and `requests.post` and make no network calls.
 

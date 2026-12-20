@@ -13,7 +13,7 @@ These are the user goals the product serves. Each goal must work with AI off.
 |---|---|---|
 | **G1 — Make a deck** | A ready-to-project deck for one song | Parse request → find song → collect metadata and chart → normalise → transpose → plan arrangement → build and validate deck → preview, save, download |
 | **G2 — Fix or improve a deck** | A saved or open deck with fewer errors | Validate → find overflow, missing metadata, bad chords, missing sections → propose edits → re-validate → apply on approval |
-| **G3 — Build a set** | One compiled deck for a service or rehearsal | Pick saved songs → propose order → compile → download |
+| **G3 — Build a set** | One compiled deck for a concert or rehearsal | Pick saved songs → propose order → compile → download |
 | **G4 — Check sources and rights** | A clear review list before use | List sources, confidence, licence status, and items that need human review |
 
 G1 is the first target. G2–G4 build on the same skills.
