@@ -38,7 +38,9 @@ AGENT_ENV_VARS = (
     "BAND_DECK_AGENT_MAX_STEPS",
     "BAND_DECK_AGENT_MAX_SECONDS",
     "BAND_DECK_AI_MAX_CALLS",
-    "BAND_DECK_AI_MAX_COST_USD",
+    "BAND_DECK_AI_MAX_COST_AUD",
+    "BAND_DECK_AI_MAX_PROMPT_TOKENS",
+    "BAND_DECK_AI_MAX_COMPLETION_TOKENS",
     "BAND_DECK_AI_RETRIES",
     "BAND_DECK_AI_PRICE_INPUT_PER_1K",
     "BAND_DECK_AI_PRICE_OUTPUT_PER_1K",
@@ -474,7 +476,7 @@ def test_metered_provider_counts_retries_and_failed_attempt_usage():
     metered = MeteredProvider(
         provider,
         max_calls=5,
-        max_cost_usd=10.0,
+        max_cost_aud=10.0,
         price_input_per_1k=1.0,
         price_output_per_1k=2.0,
     )
@@ -486,7 +488,7 @@ def test_metered_provider_counts_retries_and_failed_attempt_usage():
     assert usage["calls"] == 2
     assert usage["prompt_tokens"] == 220
     assert usage["completion_tokens"] == 34
-    assert usage["estimated_cost_usd"] == 0.288
+    assert usage["estimated_cost_aud"] == 0.288
     assert provider.attempts == 2
     assert len(posts) == 2
 
@@ -510,7 +512,7 @@ def test_metered_provider_call_limit_stops_retry_attempts():
     metered = MeteredProvider(
         provider,
         max_calls=1,
-        max_cost_usd=10.0,
+        max_cost_aud=10.0,
         price_input_per_1k=0.0,
         price_output_per_1k=0.0,
     )
@@ -562,7 +564,9 @@ def test_agent_limits_defaults_and_env_overrides(monkeypatch):
         "max_steps": 12,
         "max_seconds": 60.0,
         "max_ai_calls": 8,
-        "max_ai_cost_usd": 0.50,
+        "max_ai_cost_aud": 0.50,
+        "max_prompt_tokens": 20000,
+        "max_completion_tokens": 4000,
         "ai_retries": 1,
         "price_input_per_1k": 0.0005,
         "price_output_per_1k": 0.0015,
@@ -571,7 +575,9 @@ def test_agent_limits_defaults_and_env_overrides(monkeypatch):
     monkeypatch.setenv("BAND_DECK_AGENT_MAX_STEPS", "3")
     monkeypatch.setenv("BAND_DECK_AGENT_MAX_SECONDS", "2.5")
     monkeypatch.setenv("BAND_DECK_AI_MAX_CALLS", "2")
-    monkeypatch.setenv("BAND_DECK_AI_MAX_COST_USD", "0.10")
+    monkeypatch.setenv("BAND_DECK_AI_MAX_COST_AUD", "0.10")
+    monkeypatch.setenv("BAND_DECK_AI_MAX_PROMPT_TOKENS", "500")
+    monkeypatch.setenv("BAND_DECK_AI_MAX_COMPLETION_TOKENS", "100")
     monkeypatch.setenv("BAND_DECK_AI_RETRIES", "0")
     monkeypatch.setenv("BAND_DECK_AI_PRICE_INPUT_PER_1K", "0.01")
     monkeypatch.setenv("BAND_DECK_AI_PRICE_OUTPUT_PER_1K", "0.02")
@@ -579,18 +585,24 @@ def test_agent_limits_defaults_and_env_overrides(monkeypatch):
     assert overridden["max_steps"] == 3
     assert overridden["max_seconds"] == 2.5
     assert overridden["max_ai_calls"] == 2
-    assert overridden["max_ai_cost_usd"] == 0.10
+    assert overridden["max_ai_cost_aud"] == 0.10
+    assert overridden["max_prompt_tokens"] == 500
+    assert overridden["max_completion_tokens"] == 100
     assert overridden["ai_retries"] == 0
     assert overridden["price_input_per_1k"] == 0.01
     assert overridden["price_output_per_1k"] == 0.02
 
     monkeypatch.setenv("BAND_DECK_AGENT_MAX_STEPS", "abc")
     monkeypatch.setenv("BAND_DECK_AGENT_MAX_SECONDS", "-5")
-    monkeypatch.setenv("BAND_DECK_AI_MAX_COST_USD", "nope")
+    monkeypatch.setenv("BAND_DECK_AI_MAX_COST_AUD", "nope")
+    monkeypatch.setenv("BAND_DECK_AI_MAX_PROMPT_TOKENS", "abc")
+    monkeypatch.setenv("BAND_DECK_AI_MAX_COMPLETION_TOKENS", "-5")
     invalid = default_agent_limits()
     assert invalid["max_steps"] == 12
     assert invalid["max_seconds"] == 60.0
-    assert invalid["max_ai_cost_usd"] == 0.50
+    assert invalid["max_ai_cost_aud"] == 0.50
+    assert invalid["max_prompt_tokens"] == 20000
+    assert invalid["max_completion_tokens"] == 4000
 
 
 def test_provider_from_env_uses_retry_setting(monkeypatch):
@@ -609,7 +621,7 @@ def test_metered_provider_enforces_call_and_cost_limits():
     call_limited = MeteredProvider(
         inner,
         max_calls=1,
-        max_cost_usd=10.0,
+        max_cost_aud=10.0,
         price_input_per_1k=0.0,
         price_output_per_1k=0.0,
     )
@@ -626,7 +638,7 @@ def test_metered_provider_enforces_call_and_cost_limits():
     cost_limited = MeteredProvider(
         cost_inner,
         max_calls=5,
-        max_cost_usd=0.001,
+        max_cost_aud=0.001,
         price_input_per_1k=10.0,
         price_output_per_1k=10.0,
     )
@@ -635,7 +647,7 @@ def test_metered_provider_enforces_call_and_cost_limits():
         cost_limited.complete_json(system="s", user="x" * 4000, purpose="two")
     assert "AI cost limit reached" in str(cost_error.value)
     assert cost_limited.usage()["calls"] == 1
-    assert cost_limited.usage()["estimated_cost_usd"] > 0.001
+    assert cost_limited.usage()["estimated_cost_aud"] > 0.001
     assert len(cost_inner.calls) == 1
 
     usage_inner = CountingProvider()
@@ -643,7 +655,7 @@ def test_metered_provider_enforces_call_and_cost_limits():
     priced = MeteredProvider(
         usage_inner,
         max_calls=5,
-        max_cost_usd=10.0,
+        max_cost_aud=10.0,
         price_input_per_1k=1.0,
         price_output_per_1k=2.0,
     )
@@ -651,7 +663,45 @@ def test_metered_provider_enforces_call_and_cost_limits():
     usage = priced.usage()
     assert usage["prompt_tokens"] == 100
     assert usage["completion_tokens"] == 50
-    assert usage["estimated_cost_usd"] == 0.2
+    assert usage["estimated_cost_aud"] == 0.2
+
+
+def test_metered_provider_enforces_prompt_and_completion_token_limits():
+    prompt_inner = CountingProvider()
+    prompt_inner.last_usage = {"prompt_tokens": 100, "completion_tokens": 10}
+    prompt_limited = MeteredProvider(
+        prompt_inner,
+        max_calls=5,
+        max_cost_aud=10.0,
+        price_input_per_1k=0.0,
+        price_output_per_1k=0.0,
+        max_prompt_tokens=100,
+        max_completion_tokens=1000,
+    )
+    prompt_limited.complete_json(system="s", user="u", purpose="one")
+    with pytest.raises(LLMError) as excinfo:
+        prompt_limited.complete_json(system="s", user="u", purpose="two")
+    assert "AI prompt token limit reached" in str(excinfo.value)
+    assert prompt_limited.usage()["calls"] == 1
+    assert len(prompt_inner.calls) == 1
+
+    completion_inner = CountingProvider()
+    completion_inner.last_usage = {"prompt_tokens": 10, "completion_tokens": 50}
+    completion_limited = MeteredProvider(
+        completion_inner,
+        max_calls=5,
+        max_cost_aud=10.0,
+        price_input_per_1k=0.0,
+        price_output_per_1k=0.0,
+        max_prompt_tokens=1000,
+        max_completion_tokens=50,
+    )
+    completion_limited.complete_json(system="s", user="u", purpose="one")
+    with pytest.raises(LLMError) as excinfo:
+        completion_limited.complete_json(system="s", user="u", purpose="two")
+    assert "AI completion token limit reached" in str(excinfo.value)
+    assert completion_limited.usage()["calls"] == 1
+    assert len(completion_inner.calls) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -690,7 +740,7 @@ def test_run_record_includes_limits_and_metrics(monkeypatch, tmp_path):
         "llm_calls",
         "prompt_tokens",
         "completion_tokens",
-        "estimated_cost_usd",
+        "estimated_cost_aud",
         "llm_latency_ms",
     ):
         assert key in metrics
@@ -782,7 +832,7 @@ def test_run_ai_cost_limit_falls_back_per_step(monkeypatch, tmp_path):
     _patch_render(monkeypatch)
     limits = _make_limits(
         max_ai_calls=5,
-        max_ai_cost_usd=0.000001,
+        max_ai_cost_aud=0.000001,
         price_input_per_1k=1000.0,
         price_output_per_1k=1000.0,
     )
@@ -811,7 +861,43 @@ def test_run_ai_cost_limit_falls_back_per_step(monkeypatch, tmp_path):
     assert provider.calls == ["song-research"]
     assert steps["metadata-source"]["source"] == "deterministic-fallback"
     assert "AI cost limit" in steps["metadata-source"]["result"]["fallback_reason"]
-    assert payload["metrics"]["estimated_cost_usd"] > 0.000001
+    assert payload["metrics"]["estimated_cost_aud"] > 0.000001
+
+
+def test_run_ai_token_limit_falls_back_per_step(monkeypatch, tmp_path):
+    _patch_runs(monkeypatch, tmp_path)
+    _patch_search(monkeypatch, _raw_song())
+    _patch_render(monkeypatch)
+    limits = _make_limits(max_ai_calls=5, max_prompt_tokens=1)
+    monkeypatch.setattr("src.agents.runtime.get_agent_limits", lambda: limits)
+    provider = FakeProvider(
+        responses={
+            "song-research": {"match": "yes", "reason": "Title matches."},
+            "metadata-source": {"authors": ["Traditional"]},
+            "deck-validate": {"fix_notes": ["Check the licence."]},
+        }
+    )
+    monkeypatch.setattr(llm, "get_provider_from_env", lambda: provider)
+
+    payload = make_client().post(
+        "/api/agent/runs",
+        json={
+            "goal": "G1",
+            "mode": "assist",
+            "request": {"song": "Amazing Grace", "artist": "Traditional", "key": "G"},
+        },
+    ).get_json()
+
+    assert payload["status"] == "awaiting_approval"
+    steps = {step["skill"]: step for step in payload["steps"]}
+    assert steps["song-research"]["source"] == "ai-assist"
+    assert provider.calls == ["song-research"]
+    assert steps["metadata-source"]["source"] == "deterministic-fallback"
+    assert (
+        "AI prompt token limit"
+        in steps["metadata-source"]["result"]["fallback_reason"]
+    )
+    assert payload["metrics"]["prompt_tokens"] >= 1
 
 
 def test_plan_endpoint_includes_limits_and_metrics(monkeypatch, tmp_path):

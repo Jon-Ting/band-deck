@@ -473,7 +473,7 @@ def _meter_provider(
     requested_mode: str,
     limits: dict[str, Any],
 ) -> llm.LLMProvider | None:
-    """Wrap a provider with AI call and cost limits when AI is active."""
+    """Wrap a provider with AI call, token, and cost limits when AI is active."""
     if requested_mode == "off" or provider is None:
         return provider
     if isinstance(provider, llm.MeteredProvider):
@@ -481,9 +481,11 @@ def _meter_provider(
     return llm.MeteredProvider(
         provider,
         max_calls=int(limits.get("max_ai_calls") or 0),
-        max_cost_usd=float(limits.get("max_ai_cost_usd") or 0.0),
+        max_cost_aud=float(limits.get("max_ai_cost_aud") or 0.0),
         price_input_per_1k=float(limits.get("price_input_per_1k") or 0.0),
         price_output_per_1k=float(limits.get("price_output_per_1k") or 0.0),
+        max_prompt_tokens=int(limits.get("max_prompt_tokens") or 0),
+        max_completion_tokens=int(limits.get("max_completion_tokens") or 0),
     )
 
 
@@ -523,10 +525,10 @@ def _build_metrics(
             int(prior.get("completion_tokens") or 0),
             int(usage.get("completion_tokens") or 0),
         ),
-        "estimated_cost_usd": round(
+        "estimated_cost_aud": round(
             max(
-                float(prior.get("estimated_cost_usd") or 0.0),
-                float(usage.get("estimated_cost_usd") or 0.0),
+                float(prior.get("estimated_cost_aud") or 0.0),
+                float(usage.get("estimated_cost_aud") or 0.0),
             ),
             6,
         ),

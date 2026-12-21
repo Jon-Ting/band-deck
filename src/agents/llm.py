@@ -154,9 +154,9 @@ class OpenAICompatibleProvider:
 class MeteredProvider:
     """Wrap a provider to count AI calls, tokens, cost, and latency.
 
-    The wrapper enforces the AI call limit and AI cost limit from the agent
-    configuration. When a limit is reached it raises ``LLMError`` so the
-    calling agent falls back to deterministic code.
+    The wrapper enforces the AI call limit, prompt and completion token limits,
+    and AI cost limit from the agent configuration. When a limit is reached it
+    raises ``LLMError`` so the calling agent falls back to deterministic code.
     """
 
     def __init__(
@@ -164,20 +164,30 @@ class MeteredProvider:
         provider: LLMProvider,
         *,
         max_calls: int,
-        max_cost_usd: float,
+        max_cost_aud: float,
         price_input_per_1k: float,
         price_output_per_1k: float,
+        max_prompt_tokens: int | None = None,
+        max_completion_tokens: int | None = None,
     ) -> None:
         self.provider = provider
         self.model = getattr(provider, "model", "metered")
         self.max_calls = max(0, int(max_calls))
-        self.max_cost_usd = max(0.0, float(max_cost_usd))
+        self.max_cost_aud = max(0.0, float(max_cost_aud))
         self.price_input_per_1k = max(0.0, float(price_input_per_1k))
         self.price_output_per_1k = max(0.0, float(price_output_per_1k))
+        self.max_prompt_tokens = (
+            None if max_prompt_tokens is None else max(0, int(max_prompt_tokens))
+        )
+        self.max_completion_tokens = (
+            None
+            if max_completion_tokens is None
+            else max(0, int(max_completion_tokens))
+        )
         self.calls = 0
         self.prompt_tokens = 0
         self.completion_tokens = 0
-        self.estimated_cost_usd = 0.0
+        self.estimated_cost_aud = 0.0
         self.latency_ms = 0.0
 
     def _enforce_limits(self) -> None:
@@ -186,10 +196,28 @@ class MeteredProvider:
                 f"AI call limit reached ({self.max_calls} calls). "
                 "Deterministic fallback is used."
             )
-        if self.estimated_cost_usd >= self.max_cost_usd:
+        if (
+            self.max_prompt_tokens is not None
+            and self.prompt_tokens >= self.max_prompt_tokens
+        ):
+            raise LLMError(
+                "AI prompt token limit reached "
+                f"({self.prompt_tokens} of {self.max_prompt_tokens} tokens). "
+                "Deterministic fallback is used."
+            )
+        if (
+            self.max_completion_tokens is not None
+            and self.completion_tokens >= self.max_completion_tokens
+        ):
+            raise LLMError(
+                "AI completion token limit reached "
+                f"({self.completion_tokens} of {self.max_completion_tokens} tokens). "
+                "Deterministic fallback is used."
+            )
+        if self.estimated_cost_aud >= self.max_cost_aud:
             raise LLMError(
                 "AI cost limit reached "
-                f"(${self.estimated_cost_usd:.4f} of ${self.max_cost_usd:.4f}). "
+                f"(A${self.estimated_cost_aud:.4f} of A${self.max_cost_aud:.4f}). "
                 "Deterministic fallback is used."
             )
 
@@ -224,7 +252,7 @@ class MeteredProvider:
             )
             self.prompt_tokens += prompt_tokens
             self.completion_tokens += completion_tokens
-            self.estimated_cost_usd += (
+            self.estimated_cost_aud += (
                 prompt_tokens / 1000.0 * self.price_input_per_1k
                 + completion_tokens / 1000.0 * self.price_output_per_1k
             )
@@ -276,7 +304,7 @@ class MeteredProvider:
             "calls": self.calls,
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
-            "estimated_cost_usd": round(self.estimated_cost_usd, 6),
+            "estimated_cost_aud": round(self.estimated_cost_aud, 6),
             "latency_ms": round(self.latency_ms, 2),
         }
 
@@ -312,7 +340,7 @@ def get_usage(provider: Any) -> dict[str, Any]:
             "calls": 0,
             "prompt_tokens": 0,
             "completion_tokens": 0,
-            "estimated_cost_usd": 0.0,
+            "estimated_cost_aud": 0.0,
             "latency_ms": 0.0,
         }
     if isinstance(provider, MeteredProvider):
@@ -323,7 +351,7 @@ def get_usage(provider: Any) -> dict[str, Any]:
         "calls": count,
         "prompt_tokens": 0,
         "completion_tokens": 0,
-        "estimated_cost_usd": 0.0,
+        "estimated_cost_aud": 0.0,
         "latency_ms": 0.0,
     }
 

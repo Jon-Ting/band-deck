@@ -106,13 +106,15 @@ AI is off by default.
 | `BAND_DECK_AGENT_MAX_STEPS` | `12` | Maximum plan steps for one run. |
 | `BAND_DECK_AGENT_MAX_SECONDS` | `60` | Time limit for one run in seconds. |
 | `BAND_DECK_AI_MAX_CALLS` | `8` | Maximum AI calls for one run. |
-| `BAND_DECK_AI_MAX_COST_USD` | `0.50` | Estimated AI cost limit for one run. |
-| `BAND_DECK_AI_PRICE_INPUT_PER_1K` | `0.0005` | Estimated price per 1,000 prompt tokens. |
-| `BAND_DECK_AI_PRICE_OUTPUT_PER_1K` | `0.0015` | Estimated price per 1,000 completion tokens. |
+| `BAND_DECK_AI_MAX_COST_AUD` | `0.50` | Estimated AI cost limit for one run, in AUD. |
+| `BAND_DECK_AI_MAX_PROMPT_TOKENS` | `20000` | Maximum prompt tokens for one run. |
+| `BAND_DECK_AI_MAX_COMPLETION_TOKENS` | `4000` | Maximum completion tokens for one run. |
+| `BAND_DECK_AI_PRICE_INPUT_PER_1K` | `0.0005` | Estimated price per 1,000 prompt tokens, in AUD. |
+| `BAND_DECK_AI_PRICE_OUTPUT_PER_1K` | `0.0015` | Estimated price per 1,000 completion tokens, in AUD. |
 
 AI assist runs only when the mode is `assist` or `agent` and all three provider
-values are set. Step, time, AI call, and AI cost limits are stored in each run
-record with the run metrics.
+values are set. Step, time, AI call, AI token, and AI cost limits are stored in
+each run record with the run metrics.
 
 ### Donation appeal environment variables
 
@@ -121,7 +123,6 @@ The donation appeal uses the Ko-fi link by default. Set `BAND_DECK_DONATE_URL` t
 | Variable | Default | Notes |
 |----------|---------|-------|
 | `BAND_DECK_DONATE_URL` | `https://ko-fi.com/jonting` | `http(s)` link to your donation page. Set an empty value or an invalid URL to hide the appeal. |
-| `BAND_DECK_DONATE_LABEL` | `Support Band-Deck` | Donation button text. |
 | `BAND_DECK_COST_NOTE` | unset | Optional short running-cost line shown with the appeal, for example `about $5 per month for hosting`. |
 
 ---
@@ -165,7 +166,6 @@ The Ko-fi link is set by default. Set `BAND_DECK_DONATE_URL` to use another vali
 
 ```bash
 BAND_DECK_DONATE_URL="https://ko-fi.com/jonting" \
-BAND_DECK_DONATE_LABEL="Support Band-Deck" \
 BAND_DECK_COST_NOTE='about $5 per month for hosting' \
 uv run python src/main.py
 ```
@@ -227,7 +227,7 @@ The repository includes:
 3. Add service variables: **Variables → New Variable**:
    - `BAND_DECK_PASSWORD` = a strong password (required by the image).
    - `BAND_DECK_USERNAME` = optional login name (default `band`).
-   - `BAND_DECK_DONATE_URL` = optional donation page link. Defaults to `https://ko-fi.com/jonting`; set an empty value to hide the appeal. Add `BAND_DECK_COST_NOTE` and `BAND_DECK_DONATE_LABEL` as needed.
+   - `BAND_DECK_DONATE_URL` = optional donation page link. Defaults to `https://ko-fi.com/jonting`; set an empty value to hide the appeal. Add `BAND_DECK_COST_NOTE` as needed.
 4. Deploy. Railway sets `PORT`; gunicorn binds to `0.0.0.0:$PORT` automatically.
    `BAND_DECK_DATA_DIR=/app/data` is set in the image, and the entrypoint sets
    `BAND_DECK_REQUIRE_AUTH=1` so the service stops if the password is missing.

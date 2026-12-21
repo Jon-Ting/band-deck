@@ -254,7 +254,7 @@ Report whether the donation appeal is enabled and the settings the web UI uses. 
 }
 ```
 
-`enabled` is `true` when the donation URL is a valid `http(s)` URL. The default is `https://ko-fi.com/jonting`. Set `BAND_DECK_DONATE_URL` to another URL to change it, or to an empty or invalid value to hide the appeal; when the appeal is off, `url` is `""`. `button_label` defaults to `Support Band-Deck` and comes from `BAND_DECK_DONATE_LABEL`. `cost_note` comes from `BAND_DECK_COST_NOTE` and is `""` when unset. No payment data is accepted or handled by the app.
+`enabled` is `true` when the donation URL is a valid `http(s)` URL. The default is `https://ko-fi.com/jonting`. Set `BAND_DECK_DONATE_URL` to another URL to change it, or to an empty or invalid value to hide the appeal; when the appeal is off, `url` is `""`. `button_label` is always `Support Band-Deck`. `cost_note` comes from `BAND_DECK_COST_NOTE` and is `""` when unset. No payment data is accepted or handled by the app.
 
 ---
 
@@ -347,7 +347,7 @@ A found song without a source URL, or an AI match check that returns `uncertain`
 
 `artefacts` contains `canonical_yaml`, `song_yaml`, `sources`, `marp_markdown`, `html_content`, `slide_count`, `validation`, `transposition`, `arrangement_source`, `review_items`, `fixes`, `applied_fixes`, `style`, `saved_slide`, `slide_ids`, `setlist`, `setlist_order_source`, `compiled_path`, `rights_review`, and `export_path`. `validation.fix_notes` lists plain-language fix suggestions; `validation.plain_fix_notes` holds the AI wording when AI assist succeeded.
 
-Run records also include `limits` (`max_steps`, `max_seconds`, `max_ai_calls`, `max_ai_cost_usd`, `ai_retries`, and AI price settings) and `metrics` (`elapsed_ms`, `step_count`, `executed_steps`, `ai_steps`, `fallback_steps`, `llm_calls`, `prompt_tokens`, `completion_tokens`, `estimated_cost_usd`, and `llm_latency_ms`). Each step stores `model`, `prompt_version`, and `duration_ms` when it runs. A plan longer than `max_steps` returns `status: "failed"` with a clear error. A run that reaches `max_seconds` stops with `status: "failed"`; the elapsed time budget is kept across approval. An AI call that would exceed `max_ai_calls` or `max_ai_cost_usd` falls back to deterministic code for that step and records the reason. Each retry attempt counts as an AI call and adds its token usage when reported, or an input estimate when it is not.
+Run records also include `limits` (`max_steps`, `max_seconds`, `max_ai_calls`, `max_ai_cost_aud`, `max_prompt_tokens`, `max_completion_tokens`, `ai_retries`, and AI price settings) and `metrics` (`elapsed_ms`, `step_count`, `executed_steps`, `ai_steps`, `fallback_steps`, `llm_calls`, `prompt_tokens`, `completion_tokens`, `estimated_cost_aud`, and `llm_latency_ms`). Each step stores `model`, `prompt_version`, and `duration_ms` when it runs. A plan longer than `max_steps` returns `status: "failed"` with a clear error. A run that reaches `max_seconds` stops with `status: "failed"`; the elapsed time budget is kept across approval. An AI call that would exceed `max_ai_calls`, `max_prompt_tokens`, `max_completion_tokens`, or `max_ai_cost_aud` falls back to deterministic code for that step and records the reason. Each retry attempt counts as an AI call and adds its token usage when reported, or an input estimate when it is not.
 
 ---
 

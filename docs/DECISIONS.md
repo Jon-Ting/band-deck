@@ -470,3 +470,49 @@ A generic Mission Praise search matched a Lyrics Hymn page for a different song 
 ### Trade-offs
 - Generic searches can make one extra chord-source request before using Lyrics Hymn.
 - The source order in `search_song()` now differs between generic and explicit artists.
+
+---
+
+## ADR-020 — Add prompt and completion token limits per run
+
+**Date**: December 21, 2026  
+**Status**: Active
+
+### Context
+AI cost limits depend on price settings. If prices are wrong or change, the cost limit can be too loose or too strict. A token limit uses the token counts reported by the provider and needs no price data.
+
+### Decision
+- Add `BAND_DECK_AI_MAX_PROMPT_TOKENS` (default `20000`) and `BAND_DECK_AI_MAX_COMPLETION_TOKENS` (default `4000`) to `get_agent_limits()`.
+- Enforce both limits in `MeteredProvider._enforce_limits()` before each AI call and retry attempt, the same way as `BAND_DECK_AI_MAX_CALLS` and `BAND_DECK_AI_MAX_COST_USD`. A reached limit raises `LLMError` and the step falls back to deterministic code.
+- Keep the price estimate and the AI cost limit alongside the token limits.
+
+### Rationale
+- Separate prompt and completion limits match the two token prices and do not depend on price configuration.
+- Keeping the cost limit still caps spend when prices are set correctly.
+
+### Trade-offs
+- The token limits check tokens used by earlier calls, not the size of the next call, so one large call can pass the limit.
+- The defaults are placeholders and may need tuning for larger runs or larger models.
+
+---
+
+## ADR-021 — Use AUD for AI cost estimates and limits
+
+**Date**: December 21, 2026  
+**Status**: Active
+
+### Context
+AI cost estimates and limits were named and shown in USD. The project needs AUD as the price unit.
+
+### Decision
+- Rename `BAND_DECK_AI_MAX_COST_USD` to `BAND_DECK_AI_MAX_COST_AUD` (default `0.50`). The old variable is no longer read.
+- Rename the limit and metric keys `max_ai_cost_usd` to `max_ai_cost_aud` and `estimated_cost_usd` to `estimated_cost_aud`. The evaluation summary uses `total_estimated_aud` and `average_estimated_aud`, and fixtures use `min_estimated_cost_aud`.
+- Treat `BAND_DECK_AI_PRICE_INPUT_PER_1K` and `BAND_DECK_AI_PRICE_OUTPUT_PER_1K` as AUD prices per 1,000 tokens. Default values stay the same as placeholders.
+- Show the cost limit error and evaluation report cost in `A$`.
+
+### Rationale
+- One currency for limits, prices, metrics, and reports keeps the cost estimate consistent.
+
+### Trade-offs
+- Existing run records and scripts that read the old USD keys or environment variable need an update.
+- The numeric defaults are not converted. Set real AUD prices to match your provider.

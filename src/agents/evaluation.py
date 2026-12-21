@@ -228,13 +228,13 @@ def _expect_mismatches(expect: dict[str, Any], row: dict[str, Any]) -> list[str]
         expect["min_elapsed_ms"]
     ):
         add("min_elapsed_ms", expect["min_elapsed_ms"], row["elapsed_ms"])
-    if "min_estimated_cost_usd" in expect and row["estimated_cost_usd"] < float(
-        expect["min_estimated_cost_usd"]
+    if "min_estimated_cost_aud" in expect and row["estimated_cost_aud"] < float(
+        expect["min_estimated_cost_aud"]
     ):
         add(
-            "min_estimated_cost_usd",
-            expect["min_estimated_cost_usd"],
-            row["estimated_cost_usd"],
+            "min_estimated_cost_aud",
+            expect["min_estimated_cost_aud"],
+            row["estimated_cost_aud"],
         )
     return mismatches
 
@@ -371,7 +371,7 @@ def _row_from_record(
         "elapsed_ms": round(float(metrics.get("elapsed_ms") or 0.0), 2),
         "latency_ms": round(elapsed_ms, 2),
         "llm_calls": int(metrics.get("llm_calls") or 0),
-        "estimated_cost_usd": float(metrics.get("estimated_cost_usd") or 0.0),
+        "estimated_cost_aud": float(metrics.get("estimated_cost_aud") or 0.0),
     }
     mismatches = _expect_mismatches(expect, row)
     row["matched"] = not mismatches
@@ -393,7 +393,7 @@ def _summarise(rows: list[dict[str, Any]], mode: str) -> dict[str, Any]:
     executed_steps = sum(row["executed_steps"] for row in rows)
     fallback_steps = sum(row["fallback_steps"] for row in rows)
     total_edits = sum(row["edit_count"] for row in found_rows)
-    total_cost = sum(row["estimated_cost_usd"] for row in rows)
+    total_cost = sum(row["estimated_cost_aud"] for row in rows)
     total_llm_calls = sum(row["llm_calls"] for row in rows)
     latencies = [row["latency_ms"] for row in rows]
 
@@ -432,8 +432,8 @@ def _summarise(rows: list[dict[str, Any]], mode: str) -> dict[str, Any]:
             "max_ms": round(max(latencies), 2) if latencies else 0.0,
         },
         "cost": {
-            "total_estimated_usd": round(total_cost, 6),
-            "average_estimated_usd": round(
+            "total_estimated_aud": round(total_cost, 6),
+            "average_estimated_aud": round(
                 total_cost / total, 6
             ) if total else 0.0,
         },
@@ -584,8 +584,8 @@ def format_report(summary: dict[str, Any]) -> str:
         ),
         (
             "cost: "
-            f"total ${cost.get('total_estimated_usd', 0.0):.6f}, "
-            f"avg ${cost.get('average_estimated_usd', 0.0):.6f}"
+            f"total A${cost.get('total_estimated_aud', 0.0):.6f}, "
+            f"avg A${cost.get('average_estimated_aud', 0.0):.6f}"
         ),
         f"AI calls: {summary.get('llm_calls', 0)}",
     ]

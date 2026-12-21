@@ -97,7 +97,7 @@ def test_offline_eval_default_run_measures_metrics(tmp_path):
     assert summary["fallback_rate"] > 0.0
     assert summary["run_fallback_rate"] > 0.0
     assert summary["llm_calls"] == 8
-    assert summary["cost"]["total_estimated_usd"] > 0.0
+    assert summary["cost"]["total_estimated_aud"] > 0.0
     assert summary["latency"]["average_ms"] >= 0.0
 
     rows = {row["fixture_id"]: row for row in summary["rows"]}
@@ -146,7 +146,7 @@ def test_offline_eval_with_fake_ai_assist_reports_cost(tmp_path):
     assert summary["fallback_rate"] > 0.0
     assert summary["run_fallback_rate"] > 0.0
     assert summary["llm_calls"] > 0
-    assert summary["cost"]["total_estimated_usd"] > 0.0
+    assert summary["cost"]["total_estimated_aud"] > 0.0
     assert "request-intake" in provider.calls
     assert "song-research" in provider.calls
     assert "metadata-source" in provider.calls
@@ -224,5 +224,5 @@ def test_offline_eval_covers_g2_g3_g4_and_failure_paths(tmp_path):
     retried = rows["g1-retry-metering"]
     assert retried["status"] == "awaiting_approval"
     assert retried["llm_calls"] == 4
-    assert retried["estimated_cost_usd"] > 0.0
+    assert retried["estimated_cost_aud"] > 0.0
     assert retried["fallback_reason"] is None

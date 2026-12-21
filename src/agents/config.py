@@ -10,7 +10,9 @@ AI_TIMEOUT_ENV_VAR = "BAND_DECK_AI_TIMEOUT"
 AGENT_MAX_STEPS_ENV_VAR = "BAND_DECK_AGENT_MAX_STEPS"
 AGENT_MAX_SECONDS_ENV_VAR = "BAND_DECK_AGENT_MAX_SECONDS"
 AI_MAX_CALLS_ENV_VAR = "BAND_DECK_AI_MAX_CALLS"
-AI_MAX_COST_USD_ENV_VAR = "BAND_DECK_AI_MAX_COST_USD"
+AI_MAX_COST_AUD_ENV_VAR = "BAND_DECK_AI_MAX_COST_AUD"
+AI_MAX_PROMPT_TOKENS_ENV_VAR = "BAND_DECK_AI_MAX_PROMPT_TOKENS"
+AI_MAX_COMPLETION_TOKENS_ENV_VAR = "BAND_DECK_AI_MAX_COMPLETION_TOKENS"
 AI_RETRIES_ENV_VAR = "BAND_DECK_AI_RETRIES"
 AI_PRICE_INPUT_ENV_VAR = "BAND_DECK_AI_PRICE_INPUT_PER_1K"
 AI_PRICE_OUTPUT_ENV_VAR = "BAND_DECK_AI_PRICE_OUTPUT_PER_1K"
@@ -19,7 +21,9 @@ DEFAULT_AI_TIMEOUT_SECONDS = 20.0
 DEFAULT_AGENT_MAX_STEPS = 12
 DEFAULT_AGENT_MAX_SECONDS = 60.0
 DEFAULT_AI_MAX_CALLS = 8
-DEFAULT_AI_MAX_COST_USD = 0.50
+DEFAULT_AI_MAX_COST_AUD = 0.50
+DEFAULT_AI_MAX_PROMPT_TOKENS = 20000
+DEFAULT_AI_MAX_COMPLETION_TOKENS = 4000
 DEFAULT_AI_RETRIES = 1
 DEFAULT_PRICE_INPUT_PER_1K = 0.0005
 DEFAULT_PRICE_OUTPUT_PER_1K = 0.0015
@@ -91,7 +95,7 @@ def _parse_float_env(name: str, default: float, minimum: float) -> float:
 
 
 def get_agent_limits() -> dict[str, float | int]:
-    """Return the run step, time, AI call, and AI cost limits.
+    """Return the run step, time, AI call, AI token, and AI cost limits.
 
     Invalid or out-of-range environment values use the safe defaults.
     """
@@ -105,8 +109,16 @@ def get_agent_limits() -> dict[str, float | int]:
         "max_ai_calls": _parse_int_env(
             AI_MAX_CALLS_ENV_VAR, DEFAULT_AI_MAX_CALLS, minimum=0
         ),
-        "max_ai_cost_usd": _parse_float_env(
-            AI_MAX_COST_USD_ENV_VAR, DEFAULT_AI_MAX_COST_USD, minimum=0.0
+        "max_ai_cost_aud": _parse_float_env(
+            AI_MAX_COST_AUD_ENV_VAR, DEFAULT_AI_MAX_COST_AUD, minimum=0.0
+        ),
+        "max_prompt_tokens": _parse_int_env(
+            AI_MAX_PROMPT_TOKENS_ENV_VAR, DEFAULT_AI_MAX_PROMPT_TOKENS, minimum=0
+        ),
+        "max_completion_tokens": _parse_int_env(
+            AI_MAX_COMPLETION_TOKENS_ENV_VAR,
+            DEFAULT_AI_MAX_COMPLETION_TOKENS,
+            minimum=0,
         ),
         "ai_retries": _parse_int_env(
             AI_RETRIES_ENV_VAR, DEFAULT_AI_RETRIES, minimum=0
