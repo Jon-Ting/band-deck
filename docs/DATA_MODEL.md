@@ -58,7 +58,7 @@ G  D     Em       C
 We share the road side by side
 ```
 
-Chords are space-padded so they align directly above the syllable they apply to. This alignment is significant — `src/utils/marp_generator.py` keeps the padded spacing verbatim in the Marp markdown, and the embedded `<style>` block uses a monospace typeface for chord/lyric lines so CSS layout preserves the alignment in the rendered HTML.
+Chords are space-padded so they align directly above the syllable they apply to. This alignment is significant — `band_deck_core/marp_generator.py` (re-exported by `src/utils/marp_generator.py`) keeps the padded spacing verbatim in the Marp markdown, and the embedded `<style>` block uses a monospace typeface for chord/lyric lines so CSS layout preserves the alignment in the rendered HTML.
 
 ---
 
