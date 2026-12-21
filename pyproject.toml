@@ -54,10 +54,10 @@ dev = [
 # manipulation. Tests are auto-discovered from 'tests/test_*.py'.
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src"]
+packages = ["src", "band_deck_core"]
 
 [tool.hatch.build.targets.sdist]
 # Keep ephemeral and template binary content out of source distributions.

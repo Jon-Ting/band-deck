@@ -193,7 +193,7 @@ validation:
     assert marp.startswith("---\nmarp: true")
     assert "# Example Song" in marp
     assert "## Verse 1" in marp
-    assert '<div class="chord-line">G</div>' in marp
+    assert '<div class="chord-row"><span class="chord">G</span></div>' in marp
 
 
 def test_yaml_to_marp_defaults_to_neighboring_marp_file(tmp_path: Path) -> None:
@@ -642,7 +642,6 @@ def test_regenerate_outputs_renders_html_before_pptx_regardless_of_arg_order(
     exist. Pinning the canonical render order means HTML still produces
     the artefact before any pptx attempt."""
     fake_bin, deck_yaml, marp_path, calls_path = _setup_fake_marp(tmp_path)
-    html_path = tmp_path / "deck.html"
     pptx_path = tmp_path / "deck.pptx"
 
     # Replace the standard fake with one that fails ``--html`` (non-flag

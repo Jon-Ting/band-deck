@@ -35,32 +35,18 @@ def practice_defaults_snippet(
     include_theme: bool = False,
     include_verification: bool = False,
 ) -> str:
-    """Build a generated Markdown block for practice render defaults."""
-    lines = [
-        START_MARKER,
-        "```yaml",
-        "render:",
-    ]
+    """Build a generated Markdown block for optional canonical render values."""
+    del include_theme  # Shared style selection replaces the old fixed theme key.
+    lines = [START_MARKER, "```yaml"]
     if include_full_options:
-        lines.extend(
-            [
-                "  mode: practice",
-                "  chord_layout: above_lyrics",
-                "  show_full_song_map: false",
-                "  show_pagination: false",
-                "  overflow_strategy: split",
-            ]
-        )
+        lines.extend(["deck:", "  style: musician", ""])
     lines.extend(
         [
+            "render:",
             "  max_line_pairs_per_slide: 6",
             f"  font_size_px: {DEFAULT_FONT_SIZE_PX}",
         ]
     )
-    if include_full_options:
-        lines.append("  continuation_labels: true")
-    if include_theme:
-        lines.append("  theme: band_deck_light")
     if include_verification:
         lines.extend(
             [
@@ -74,6 +60,8 @@ def practice_defaults_snippet(
     lines.extend(
         [
             "```",
+            "",
+            "These render values are optional global overrides. Omit them to use the style defaults.",
             "",
             f"Supported chart font sizes: {FONT_SIZE_MIN_PX}–{FONT_SIZE_MAX_PX}px.",
             END_MARKER,

@@ -1,5 +1,6 @@
 """Tests for the app SongYAML <-> canonical skill-package adapter."""
 
+import ast
 from pathlib import Path
 import sys
 
@@ -234,3 +235,91 @@ def test_canonical_normalises_unknown_and_none_keys():
     assert any("original key is unknown" in note.lower() for note in notes)
     assert any("target key is unknown" in note.lower() for note in notes)
     assert canonical["normalised_chordpro"]["transposition"]["review_required"] is True
+
+
+def test_song_from_canonical_accepts_string_notes_and_numeric_metadata():
+    song = _song_fixture()
+    canonical = canonical_from_song(song)
+    canonical["practice_notes"] = {
+        "general": "Keep steady",
+        "Chorus": ["Watch the hold"],
+    }
+    canonical["normalised_chordpro"]["sections"]["Verse 1"]["notes"] = "Start soft"
+    canonical["metadata"]["capo"] = 2
+    canonical["metadata"]["license_number"] = 12345
+
+    decoded = song_from_canonical(canonical)
+
+    assert decoded.practice_notes == {
+        "general": ["Keep steady"],
+        "Chorus": ["Watch the hold"],
+    }
+    assert decoded.sections["Verse 1"].notes == ["Start soft"]
+    assert decoded.capo == "2"
+    assert decoded.license_number == "12345"
+
+
+def _imported_roots(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    roots: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            roots.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            roots.add(node.module.split(".")[0])
+    return roots
+
+
+def test_app_skill_and_shared_core_have_no_cross_imports():
+    skill_roots = {
+        "band_deck_helpers",
+        "band_deck_generator",
+        "validate_deck",
+        "yaml_to_marp",
+        "regenerate_outputs",
+        "update_render_docs",
+    }
+    skill_files = [
+        path
+        for path in SKILL_DIR.rglob("*.py")
+        if "__pycache__" not in path.parts
+    ]
+    assert skill_files
+    for path in skill_files:
+        roots = _imported_roots(path)
+        assert "src" not in roots, f"skill file imports app code: {path}"
+        assert "flask" not in roots, f"skill file imports Flask: {path}"
+
+    app_files = list((ROOT / "src").rglob("*.py"))
+    assert app_files
+    for path in app_files:
+        roots = _imported_roots(path)
+        assert roots.isdisjoint(skill_roots), f"app file imports skill code: {path}"
+
+    core_files = list((ROOT / "band_deck_core").rglob("*.py"))
+    assert core_files
+    for path in core_files:
+        roots = _imported_roots(path)
+        assert "src" not in roots, f"shared core imports app code: {path}"
+        assert "flask" not in roots, f"shared core imports Flask: {path}"
+        assert roots.isdisjoint(skill_roots), f"shared core imports skill code: {path}"
+
+
+def test_app_facades_reexport_shared_core_and_brand_assets_match():
+    from band_deck_core import brand as core_brand
+    from band_deck_core import canonical as core_canonical
+    from band_deck_core import marp_generator as core_marp
+    from src.utils import brand as app_brand
+    from src.utils import marp_generator as app_marp
+    from src.utils import skill_adapter as app_adapter
+
+    assert app_brand.BRAND_DIR == core_brand.BRAND_ASSETS_DIR
+    assert app_brand.brand_data_uri is core_brand.brand_data_uri
+    assert app_marp.generate_marp is core_marp.generate_marp
+    assert getattr(app_marp, "_escape") is getattr(core_marp, "_escape")
+    assert app_adapter.canonical_from_song is core_canonical.canonical_from_song
+    assert (
+        ROOT / "src/static/brand/band-deck-stamp.svg"
+    ).read_bytes() == (
+        ROOT / "band_deck_core/assets/band-deck-stamp.svg"
+    ).read_bytes()

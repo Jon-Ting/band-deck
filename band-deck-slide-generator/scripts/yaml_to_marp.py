@@ -15,7 +15,7 @@ Usage:
 Inputs:
     SONG.yaml must use the canonical band-deck slide-generator schema with
     top-level request, metadata, sources, normalised_chordpro, and arrangement
-    mappings. Legacy app-side SongYAML is not accepted by this portable script.
+    mappings. Legacy flat SongYAML is not accepted by this portable script.
 
 Outputs:
     By default the generated Marp Markdown is written beside the input YAML as
@@ -37,7 +37,7 @@ import sys
 from pathlib import Path
 
 from band_deck_helpers import generate_practice_marp, load_yaml, write_text
-from src.utils.chord_parser import (
+from band_deck_core.chord_parser import (
     get_semitone_shift,
     normalize_chord_superscripts,
     transpose_chord_string,
@@ -47,7 +47,7 @@ from src.utils.chord_parser import (
 logger = logging.getLogger(__name__)
 
 # Bracketed ``[Chord]`` tokens using the unified grammar from
-# ``src.utils.chord_parser``. Tighter than the legacy permissive matcher.
+# ``band_deck_core.chord_parser``. Tighter than the legacy permissive matcher.
 CHORD_BRACKET_RE = re.compile(
     r"\[([A-G][b#]?(?:m(?:aj|in)?|dim|aug|sus[24]?|add[0-9]+)?(?:[b#]?[0-9]+)*(?:/[A-G][b#]?)?)\]"
 )
@@ -58,7 +58,7 @@ KEY_RE = re.compile(r"^(\s*)(target_key|requested_key):\s*\S+")
 def _transpose_chord(chord: str, semitones: int) -> str:
     """Transpose a single chord token by semitone count.
 
-    Delegates to :func:`src.utils.chord_parser.transpose_chord_string`,
+    Delegates to :func:`band_deck_core.chord_parser.transpose_chord_string`,
     which preserves quality, extensions, alterations (``b9``, ``#11``,
     ``b5``, ``7b9#11b13``), and slash-bass structures while only
     shifting the root and bass notes. Legacy Unicode chord text (e.g.
@@ -78,7 +78,7 @@ def _transpose_chordpro_text(text: str, semitones: int) -> str:
 def _semitone_shift(from_key: str, to_key: str) -> int:
     """Return the chromatic semitone offset from one key to another.
 
-    Delegates to :func:`src.utils.chord_parser.get_semitone_shift` and
+    Delegates to :func:`band_deck_core.chord_parser.get_semitone_shift` and
     raises :class:`ValueError` for unknown keys (matching the legacy
     contract this module exposed to callers).
     """
