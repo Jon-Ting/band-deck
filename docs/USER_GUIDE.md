@@ -110,7 +110,7 @@ The downloaded artefacts can be opened directly in any modern browser (HTML), re
 ## Technical Information
 
 - The application is built using Flask (Python) on the backend and vanilla HTML / CSS / JavaScript on the frontend — no build step, no framework
-- The `SongYAML → Marp markdown → HTML` pipeline lives in `src/utils/marp_generator.py` and `src/utils/html_renderer.py`; the Marp CLI must be installed for HTML rendering (the app reports `status: degraded` on `/api/health` if it isn't, and falls back to a static HTML placeholder so the slide stays loadable)
+- The `SongYAML → Marp markdown → HTML` pipeline lives in `band_deck_core/marp_generator.py` (re-exported by `src/utils/marp_generator.py`) and `src/utils/html_renderer.py`; the Marp CLI must be installed for HTML rendering (the app reports `status: degraded` on `/api/health` if it isn't, and falls back to a static HTML placeholder so the slide stays loadable)
 - Saved slides live under `data/saved_slides/` as `<uuid>.yaml` + `<uuid>.marp.md` + `<uuid>.html` + `<uuid>.json` artefacts (PDF where emitted); `clear_temp_files()` removes everything that isn't in that set
 - Rate limiting is currently **disabled** at the application layer (see the Development Notes in `README.md` for production deployment guidance and recommended external throttles)
 

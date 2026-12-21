@@ -17,7 +17,7 @@ The arrangement module turns sourced or user-supplied song order into a clear se
 - Expand compact repeats only when they are unambiguous.
 - Keep cue-only items in the sequence only when they affect rehearsal navigation.
 - Flag any section named in the arrangement that has no lyrics/chords or cue.
-- Make repeated sections occurrence-aware when cues differ by occurrence.
+- Make repeated sections occurrence-aware when practice notes differ by occurrence.
 - Use `display_title` on sections when the internal ID is machine-style, such as `IntroTurn`.
 
 ## Canonical Examples
@@ -35,7 +35,6 @@ arrangement:
   source: user-supplied
   sequence:
     - section: Intro
-      cue: Instrumental intro
     - section: Verse
     - section: Verse
     - section: Chorus
@@ -43,29 +42,12 @@ arrangement:
     - section: Bridge
     - section: Chorus
     - section: Ending
-      cue: Final stop
 ```
 
-## Labelling
+## Shared Slide Behaviour
 
-- Use exact section names in YAML.
-- Use `label` on arrangement entries for occurrence labels such as `Chorus 1 of 2`.
-- Use `cue` on the occurrence where the cue applies, not on the shared section definition.
-- Use compact labels in slide song maps: `V`, `C`, `B`, `Tag`, `End`.
-- Label repeats as `Verse 1 of 2` or `Bridge x2` when useful.
-- Prefer clear names over clever abbreviations when the section is unusual.
-
-Occurrence-aware repeat:
-
-```yaml
-arrangement:
-  source: user-supplied
-  sequence:
-    - section: Verse 3
-    - section: Chorus
-      label: Chorus 1 of 2
-      cue: Repeat chorus; do not go to Verse 4 yet.
-    - section: Chorus
-      label: Chorus 2 of 2
-      cue: Build; next is Verse 4.
-```
+- Use exact section names in YAML. The navigation strip lists section names in `arrangement.sequence` order and highlights the current entry.
+- Repeat a section by repeating its entry in `arrangement.sequence`.
+- Put section cues under `practice_notes` instead of relying on arrangement `cue` text. Title cues use `general`. Section cues use the section name, split part, or repeat key, for example `Verse 1`, `Verse 1 (slide 2)`, or `Chorus (repeat 2)`.
+- Use `label`, `cue`, and per-entry `render` values only as extra canonical metadata. The shared renderer does not draw or apply them.
+- The renderer uses section headings such as `Verse 1 (1 of 2)` for split parts. It does not draw a separate song map or Now / Next / After panel.

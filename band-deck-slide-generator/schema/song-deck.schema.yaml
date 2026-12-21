@@ -226,6 +226,9 @@ properties:
         type:
           - string
           - "null"
+        description: >-
+          Slide style: `musician` (default) or `audience`. Unknown values
+          fall back to `musician`.
       slides:
         type: object
         additionalProperties: true
@@ -309,6 +312,9 @@ $defs:
         enum:
           - practice
           - review
+        description: >-
+          Legacy layout selector kept for compatibility. The shared renderer
+          uses `deck.style` or `request.style` instead.
       chord_layout:
         type: string
         enum:
@@ -331,10 +337,10 @@ $defs:
         type: integer
         minimum: 1
         description: >-
-          Number of bars to concatenate into a single rendered `<div
-          class="bar-line">` per section. Defaults to 1 (current behaviour).
-          Nested bars are joined with a single `|` between adjacent bars, e.g.
-          `bars_per_line: 2` with `[[Em, -, E, -], [A, D, G, D]]` renders as
+          Number of bars to concatenate into one rendered text line per
+          section for the shared renderer. Defaults to 1. Adjacent bars are joined
+          with a single `|` between them, e.g. `bars_per_line: 2` with
+          `[[Em, -, E, -], [A, D, G, D]]` renders as
           `| Em - E - | A D G D |`.
       font_size_px:
         $ref: "#/$defs/fontSizePx"

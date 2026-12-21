@@ -72,7 +72,7 @@ Flask routes (thin)  ──►  Run manager  ──►  Conductor / Planner
 | **Run store** | `data/runs/<run_id>.json` plus artefact references. Records step, inputs, outputs, model, prompt version, duration, and fallback reason. Never stores API keys. |
 | **Policy gates** | Schema checks, chord grammar checks, arrangement reference checks, licensing review flags, and approval gates. |
 
-Suggested code layout: `src/agents/` for the runtime and agent definitions, `src/agents/skills/` for skill contracts and tool wrappers, and existing `src/utils/` kept unchanged. Route handlers call one run-manager function.
+Suggested code layout: `src/agents/` for the runtime and agent definitions, `src/agents/skills/` for skill contracts and tool wrappers, and existing `src/utils/` import paths kept stable as facades over the shared `band_deck_core/` package. Route handlers call one run-manager function.
 
 ---
 

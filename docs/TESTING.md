@@ -33,7 +33,7 @@ tests/
 ├── test_lyricshymn_search.py          ← Lyrics Hymn lyrics fallback
 ├── test_official_lyrics_search.py     ← CityAlight and Emu Music lyrics fallbacks
 ├── test_sovereign_grace_search.py     ← Official Sovereign Grace Music search and chart parsing
-└── test_yaml_converter.py             ← Tests for src/utils/yaml_converter.py
+└── test_yaml_converter.py             ← Tests for band_deck_core/yaml_converter.py (facade at src/utils/yaml_converter.py)
 ```
 
 ---
@@ -151,7 +151,7 @@ class TestMyEndpoint(unittest.TestCase):
 ```
 
 ### Slide Generation (yaml → marp → html)
-When `search_song()` produces a chart, the live preview and downloaded deck both flow through `src/utils/yaml_converter.py → src/utils/marp_generator.py → src/utils/html_renderer.py`. Cover at least:
+When `search_song()` produces a chart, the live preview and downloaded deck both flow through `band_deck_core/yaml_converter.py → band_deck_core/marp_generator.py → src/utils/html_renderer.py` (with compatibility facades at the old `src/utils/` paths). Cover at least:
 - Converted `SongYAML` round-trips through `convert_to_yaml()`; section names, types, and `arrangement` ordering preserved (`tests/test_yaml_converter.py`)
 - Transposition preserve lyric text and chord positions across the chromatic scale (`tests/test_yaml_converter.py::TestTranspositionProperties`)
 - The default scraper + any new scraper both feed the same dict shape into the YAML pipeline

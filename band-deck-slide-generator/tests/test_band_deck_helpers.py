@@ -1,3 +1,4 @@
+import ast
 import sys
 import unittest
 from pathlib import Path
@@ -8,7 +9,7 @@ import yaml
 SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
-from band_deck_helpers import default_marp_style, generate_practice_marp, render_chordpro_line  # noqa: E402
+from band_deck_helpers import generate_practice_marp  # noqa: E402
 from band_deck_generator.render_options import (  # noqa: E402
     DEFAULT_FONT_SIZE_PX,
     FONT_SIZE_MAX_PX,
@@ -17,314 +18,277 @@ from band_deck_generator.render_options import (  # noqa: E402
     render_font_size_schema,
 )
 from band_deck_generator.update_render_docs import planned_updates  # noqa: E402
+from band_deck_core.canonical import (  # noqa: E402
+    canonical_from_song,
+    song_from_canonical,
+)
+from band_deck_core.chordpro_parser import (  # noqa: E402
+    ChordPosition,
+    ChordProLine,
+    ScriptureSpan,
+)
+from band_deck_core.marp_generator import MarpOptions, generate_marp  # noqa: E402
+from band_deck_core.yaml_models import SongSection, SongYAML  # noqa: E402
 
 
-class RenderChordproLineTests(unittest.TestCase):
-    """Standalone tests for :func:`render_chordpro_line`.
-
-    Split out from the Marp-integrated tests below so a regression in the
-    rendering helper (e.g. a swallowed return that dropped the chord
-    line) is reported independently from slide generation rather than
-    buried inside deck-shaped integration outputs.
-    """
-
-    def test_brackets_present_render_chord_above_lyric(self) -> None:
-        # Regression: the ``if not chord_cells:`` branch used to swallow
-        # the ``chord_line`` assignment because both statements were
-        # accidentally joined on a single line. Without the fix, only
-        # ``<div class="lyric-line">`` was emitted for bracketed input.
-        rendered = render_chordpro_line({"chordpro": "[G]Amazing [D/F#]grace"})
-
-        assert '<div class="line-pair">' in rendered
-        assert '<div class="chord-line">' in rendered
-        assert '<div class="lyric-line">Amazing grace</div>' in rendered
-        assert rendered.count('class="chord-line"') == 1
-
-    def test_unicode_sharp_normalises_before_bracket_match(self) -> None:
-        # ``D/F\u266f`` (music-typographic sharp) gets normalised to
-        # ``D/F#`` before bracket matching so the ASCII grammar regex
-        # sees a valid chord. The pretty renderer then turns the
-        # accidental back into music typography so the slide renders
-        # ``F\u266f`` while the underlying storage remains ``F#``.
-        rendered = render_chordpro_line(
-            {"chordpro": "[D/F\u266f]Amazing [G\u2077]grace"}
-        )
-
-        # ``G\u2077`` was unicode superscript 7; it demotes to ``7``
-        # wrapped in ``<sup>`` so the extension still reads as raised.
-        assert "<sup>7</sup>" in rendered
-        # Slash bass is wrapped in ``<span class="bass">`` for visual
-        # distinction and the accidental renders as music typography.
-        assert '<span class="bass">/F\u266f</span>' in rendered
-        # No literal Unicode superscript digits remain in the output.
-        assert "\u2077" not in rendered
-
-    def test_unicode_modifier_letters_in_chord_normalise_to_ascii(self) -> None:
-        # The legacy ``Cmaj7``-style is sometimes written with four
-        # modifier letters: ``C\u1d50\u1d43\u02b2\u2077`` (``m``, ``a``,
-        # ``j``, superscript ``7``). After normalisation this should
-        # render as ``Cmaj<sup>7</sup>`` (root + quality together in
-        # the chord body; only the extension digit is superscripted).
-        rendered = render_chordpro_line(
-            {"chordpro": "[C\u1d50\u1d43\u02b2\u2077]Amazing grace"}
-        )
-
-        assert "Cmaj<sup>7</sup>" in rendered
-        assert rendered.count('class="chord-line"') == 1
-        # Unicode modifier letters should be stripped from output.
-        for codepoint in ["\u1d50", "\u1d43", "\u02b2", "\u2077"]:
-            assert codepoint not in rendered
-
-    def test_no_brackets_render_lyric_only(self) -> None:
-        rendered = render_chordpro_line({"chordpro": "plain lyric line"})
-
-        assert rendered == '<div class="lyric-line">plain lyric line</div>'
-
-    def test_scripture_markers_style_text_and_keep_chord_columns(self) -> None:
-        rendered = render_chordpro_line(
-            {"chordpro": "[G]For {{God}} so [C]loved"}
-        )
-
-        assert '<div class="line-pair">' in rendered
-        assert '<div class="chord-line">G          C</div>' in rendered
-        assert (
-            '<div class="lyric-line">For '
-            '<span class="scripture">God</span> so loved</div>'
-        ) in rendered
-        assert "{{" not in rendered
-        assert "}}" not in rendered
-
-    def test_invalid_bracket_token_stays_in_lyric_with_scripture(self) -> None:
-        rendered = render_chordpro_line(
-            {"chordpro": "[C D] {{God}} so [G]loved"}
-        )
-
-        assert (
-            '<div class="lyric-line">[C D] '
-            '<span class="scripture">God</span> so loved</div>'
-        ) in rendered
-        assert f'<div class="chord-line">{" " * 13}G</div>' in rendered
-
-
-class GeneratePracticeMarpTests(unittest.TestCase):
-    def test_chord_and_lyric_rows_share_the_same_monospace_column_width(self) -> None:
-        style = default_marp_style()
-
-        self.assertIn("--chart-font-size: 30px;", style)
-        self.assertIn("--lyric-font-size: var(--chart-font-size);", style)
-        self.assertIn("--chord-font-size: var(--chart-font-size);", style)
-        self.assertIn(
-            ".chord-line {\n  color: #c2410c;\n  font-size: var(--chord-font-size);",
-            style,
-        )
-        self.assertIn(
-            ".lyric-line {\n  color: #111827;\n  font-size: var(--lyric-font-size);",
-            style,
-        )
-
-    def test_non_split_slides_keep_next_and_after_arrangement_context(self) -> None:
-        deck = {
-            "request": {"title": "Context Test"},
-            "metadata": {
-                "title": "Context Test",
-                "authors": ["Example"],
-                "target_key": "G",
-                "bpm": "unknown",
-                "time_signature": "4/4",
-                "capo": "none",
-            },
-            "sources": {
-                "metadata": [{"label": "test"}],
-                "lyrics_chords": [{"label": "test"}],
-            },
-            "normalised_chordpro": {
-                "sections": {
-                    "Intro": {
-                        "type": "instrumental",
-                        "bars": [["G", "D"]],
-                        "lines": [],
-                    },
-                    "Verse 1": {
-                        "type": "verse",
-                        "lines": [{"chordpro": "[G]licensed line"}],
-                    },
-                    "Chorus": {
-                        "type": "chorus",
-                        "lines": [{"chordpro": "[C]licensed chorus"}],
-                    },
+def _canonical_deck(
+    *,
+    lines: list[dict] | None = None,
+    arrangement: list[dict] | None = None,
+    render: dict | None = None,
+    deck: dict | None = None,
+    practice_notes: dict | None = None,
+) -> dict:
+    return {
+        "request": {"title": "Shared Style Test"},
+        "metadata": {
+            "title": "Shared Style Test",
+            "authors": ["Example Writer"],
+            "target_key": "G",
+            "bpm": "unknown",
+            "time_signature": "4/4",
+            "capo": "none",
+        },
+        "sources": {
+            "metadata": [{"label": "test"}],
+            "lyrics_chords": [{"label": "test"}],
+        },
+        "normalised_chordpro": {
+            "sections": {
+                "Verse 1": {
+                    "type": "verse",
+                    "lines": lines or [{"chordpro": "[G]licensed line"}],
                 }
-            },
-            "arrangement": {
-                "sequence": [
-                    {"section": "Intro"},
-                    {"section": "Verse 1"},
-                    {"section": "Chorus"},
-                ]
-            },
-            "render": {"mode": "practice"},
-        }
+            }
+        },
+        "arrangement": {"sequence": arrangement or [{"section": "Verse 1"}]},
+        "render": render or {},
+        "deck": deck or {},
+        **({"practice_notes": practice_notes} if practice_notes else {}),
+    }
 
-        marp = generate_practice_marp(deck)
-        intro_slide = marp.split("## Intro\n", 1)[1].split("\n---", 1)[0]
 
-        self.assertIn('<div class="context-value">Verse 1</div>', intro_slide)
-        self.assertIn('<div class="context-value">Chorus</div>', intro_slide)
-
-    def test_splits_long_lyric_sections_at_line_pair_boundaries(self) -> None:
-        deck = {
-            "request": {"title": "Long Section Test"},
-            "metadata": {
-                "title": "Long Section Test",
-                "authors": ["Example"],
-                "target_key": "G",
-                "bpm": "unknown",
-                "time_signature": "4/4",
-                "capo": "none",
-            },
-            "sources": {
-                "metadata": [{"label": "test"}],
-                "lyrics_chords": [{"label": "test"}],
-            },
-            "normalised_chordpro": {
-                "sections": {
-                    "Verse 1": {
-                        "type": "verse",
-                        "lines": [
-                            {"chordpro": f"[G]licensed line {line_number}"}
-                            for line_number in range(1, 8)
+def _song_fixture() -> SongYAML:
+    return SongYAML(
+        title="Amazing Grace",
+        authors=["John Newton"],
+        license_number="12345",
+        copyright="© 2024 Example Publisher",
+        original_key="G",
+        target_key="A",
+        bpm=72,
+        time_signature="3/4",
+        capo="2",
+        sections={
+            "Verse 1": SongSection(
+                name="Verse 1",
+                type="verse",
+                lines=[
+                    ChordProLine(
+                        text="Amazing grace   ",
+                        chords=[
+                            ChordPosition("G", 0),
+                            ChordPosition("D/F#", 8),
                         ],
-                    }
-                }
-            },
-            "arrangement": {"sequence": [{"section": "Verse 1"}]},
-            "render": {
-                "mode": "practice",
-                "overflow_strategy": "split",
-                "max_line_pairs_per_slide": 3,
-            },
-        }
-
-        marp = generate_practice_marp(deck)
-
-        self.assertIn("## Verse 1\n", marp)
-        self.assertIn("## Verse 1 cont.\n", marp)
-        self.assertIn("## Verse 1 cont. 2\n", marp)
-        self.assertLess(marp.index("licensed line 3"), marp.index("## Verse 1 cont."))
-        self.assertLess(marp.index("licensed line 6"), marp.index("## Verse 1 cont. 2"))
-
-    def test_arrangement_entries_can_override_line_count_and_font_size(self) -> None:
-        deck = {
-            "request": {"title": "Per Slide Render Test"},
-            "metadata": {
-                "title": "Per Slide Render Test",
-                "authors": ["Example"],
-                "target_key": "G",
-                "bpm": "unknown",
-                "time_signature": "4/4",
-                "capo": "none",
-            },
-            "sources": {
-                "metadata": [{"label": "test"}],
-                "lyrics_chords": [{"label": "test"}],
-            },
-            "normalised_chordpro": {
-                "sections": {
-                    "Verse": {
-                        "type": "verse",
-                        "lines": [
-                            {"chordpro": f"[G]licensed line {line_number}"}
-                            for line_number in range(1, 5)
+                    ),
+                    ChordProLine(text="How sweet the sound", chords=[]),
+                ],
+                notes=["Start soft"],
+            ),
+            "Chorus": SongSection(
+                name="Chorus",
+                type="chorus",
+                lines=[
+                    ChordProLine(
+                        text="Praise God",
+                        chords=[
+                            ChordPosition("C", 0),
+                            ChordPosition("G", 6),
                         ],
-                    }
-                }
-            },
-            "arrangement": {
-                "sequence": [
-                    {
-                        "section": "Verse",
-                        "label": "Verse small",
-                        "render": {
-                            "max_line_pairs_per_slide": 2,
-                            "font_size_px": 26,
-                            "chord_font_px": 22,
-                        },
-                    },
-                    {
-                        "section": "Verse",
-                        "label": "Verse large",
-                        "render": {
-                            "max_line_pairs_per_slide": 4,
-                            "font_size_px": 34,
-                            "lyric_font_px": 36,
-                        },
-                    },
-                ]
-            },
-            "render": {
-                "mode": "practice",
-                "overflow_strategy": "split",
-                "max_line_pairs_per_slide": 6,
-            },
-        }
+                    )
+                ],
+                repeat=2,
+            ),
+        },
+        arrangement=["Verse 1", "Chorus", "Chorus"],
+        practice_notes={"general": ["Keep steady"], "Chorus": ["Watch the hold"]},
+        source_urls=["https://example.test/amazing-grace"],
+    )
+
+
+class AppRendererParityTests(unittest.TestCase):
+    def test_skill_generator_matches_shared_musician_deck(self) -> None:
+        song = _song_fixture()
+        canonical = canonical_from_song(
+            song,
+            request={"song": "Amazing Grace", "key": "A", "style": "musician"},
+        )
+
+        skill_marp = generate_practice_marp(canonical)
+        shared_marp = generate_marp(song, style="musician")
+
+        self.assertEqual(skill_marp, shared_marp)
+        self.assertIn("brand-lockup", skill_marp)
+        self.assertIn('<div class="navigation-strip">', skill_marp)
+        self.assertIn("Start soft", skill_marp)
+        self.assertIn("Watch the hold", skill_marp)
+        self.assertIn("slide-footer", skill_marp)
+        self.assertNotIn("context-label", skill_marp)
+        self.assertNotIn("Song map:", skill_marp)
+
+    def test_skill_generator_matches_shared_audience_deck(self) -> None:
+        song = _song_fixture()
+        canonical = canonical_from_song(
+            song,
+            request={"song": "Amazing Grace", "key": "A", "style": "audience"},
+        )
+
+        skill_marp = generate_practice_marp(canonical)
+        shared_marp = generate_marp(song, style="audience")
+
+        self.assertEqual(skill_marp, shared_marp)
+        self.assertIn("audience-stage", skill_marp)
+        self.assertNotIn("brand-lockup", skill_marp)
+        self.assertNotIn('class="chord-row"', skill_marp)
+        self.assertIn("© 2024 Example Publisher", skill_marp)
+        self.assertIn("License: 12345", skill_marp)
+
+    def test_canonical_deck_style_selects_audience_style(self) -> None:
+        deck = _canonical_deck(deck={"style": "audience"})
 
         marp = generate_practice_marp(deck)
 
-        self.assertIn("## Verse small cont.\n", marp)
-        self.assertNotIn("## Verse large cont.\n", marp)
-        self.assertIn(
-            '<div class="chart-lines" style="--chart-font-size: 26px; '
-            '--chord-font-size: 22px;">',
-            marp,
-        )
-        self.assertIn(
-            '<div class="chart-lines" style="--chart-font-size: 34px; '
-            '--lyric-font-size: 36px;">',
-            marp,
-        )
+        self.assertIn("audience-stage", marp)
+        self.assertNotIn("brand-lockup", marp)
+        self.assertNotIn("navigation-strip", marp)
 
-    def test_chart_font_sizes_are_clamped_to_shared_bounds(self) -> None:
-        deck = {
-            "request": {"title": "Clamped Font Test"},
-            "metadata": {
-                "title": "Clamped Font Test",
-                "authors": ["Example"],
-                "target_key": "G",
-                "bpm": "unknown",
-                "time_signature": "4/4",
-                "capo": "none",
-            },
-            "sources": {
-                "metadata": [{"label": "test"}],
-                "lyrics_chords": [{"label": "test"}],
-            },
-            "normalised_chordpro": {
-                "sections": {
-                    "Verse": {
-                        "type": "verse",
-                        "lines": [{"chordpro": "[G]licensed line"}],
-                    }
-                }
-            },
-            "arrangement": {
-                "sequence": [
-                    {
-                        "section": "Verse",
-                        "render": {
-                            "font_size_px": 999,
-                            "chord_font_px": 2,
-                        },
-                    }
-                ]
-            },
-        }
+    def test_canonical_request_style_selects_audience_style(self) -> None:
+        deck = _canonical_deck()
+        deck["request"]["style"] = "audience"
 
         marp = generate_practice_marp(deck)
 
-        self.assertIn(
-            f'<div class="chart-lines" style="--chart-font-size: {FONT_SIZE_MAX_PX}px; '
-            f'--chord-font-size: {FONT_SIZE_MIN_PX}px;">',
-            marp,
+        self.assertIn("audience-stage", marp)
+
+    def test_default_is_musician_style(self) -> None:
+        deck = _canonical_deck()
+
+        marp = generate_practice_marp(deck)
+
+        self.assertIn("brand-lockup", marp)
+        self.assertIn("navigation-strip", marp)
+        self.assertIn('class="chord-row"', marp)
+        self.assertIn('class="lyric-row"', marp)
+
+    def test_split_headings_use_shared_numbering(self) -> None:
+        deck = _canonical_deck(
+            lines=[
+                {"chordpro": f"[G]licensed line {line_number}"}
+                for line_number in range(1, 8)
+            ],
+            render={"max_line_pairs_per_slide": 3},
         )
+
+        marp = generate_practice_marp(deck)
+
+        self.assertIn("## Verse 1 (1 of 3)", marp)
+        self.assertIn("## Verse 1 (2 of 3)", marp)
+        self.assertIn("## Verse 1 (3 of 3)", marp)
+        self.assertNotIn("cont.", marp)
+
+    def test_top_level_render_options_map_to_shared_options(self) -> None:
+        deck = _canonical_deck(
+            lines=[
+                {"chordpro": f"[G]licensed line {line_number}"}
+                for line_number in range(1, 6)
+            ],
+            render={
+                "max_line_pairs_per_slide": 2,
+                "font_size_px": 30,
+            },
+        )
+
+        skill_marp = generate_practice_marp(deck)
+        shared_marp = generate_marp(
+            song_from_canonical(deck),
+            options=MarpOptions(max_lines_per_slide=2, font_size="30px"),
+        )
+
+        self.assertEqual(skill_marp, shared_marp)
+        self.assertIn("font-size: 30px", skill_marp)
+        self.assertIn("## Verse 1 (1 of 3)", skill_marp)
+
+    def test_practice_notes_and_section_notes_render_in_sidebar(self) -> None:
+        deck = _canonical_deck(
+            practice_notes={"general": ["Intro cue"], "Verse 1": ["Sidebar cue"]}
+        )
+        deck["normalised_chordpro"]["sections"]["Verse 1"]["notes"] = [
+            "Section cue"
+        ]
+
+        marp = generate_practice_marp(deck)
+
+        self.assertIn("Intro cue", marp)
+        self.assertIn("<div class=\"cue-box\">", marp)
+        self.assertIn("Sidebar cue", marp)
+        self.assertIn("Section cue", marp)
+        self.assertIn('class="slide-sidebar"', marp)
+
+    def test_chord_scripture_and_superscript_markup_match_shared_renderer(self) -> None:
+        song = SongYAML(
+            title="Markup Test",
+            authors=["Example"],
+            original_key="G",
+            target_key="G",
+            sections={
+                "Verse 1": SongSection(
+                    name="Verse 1",
+                    type="verse",
+                    lines=[
+                        ChordProLine(
+                            text="For God so loved",
+                            chords=[
+                                ChordPosition("G7", 0),
+                                ChordPosition("D/F#", 4),
+                            ],
+                            scriptures=[ScriptureSpan(4, 7)],
+                        )
+                    ],
+                )
+            },
+            arrangement=["Verse 1"],
+        )
+        canonical = canonical_from_song(song)
+
+        marp = generate_practice_marp(canonical)
+
+        self.assertEqual(marp, generate_marp(song))
+        self.assertIn("<sup>7</sup>", marp)
+        self.assertIn('<span class="bass">/F\u266f</span>', marp)
+        self.assertIn(
+            '<span class="scripture">God</span>', marp
+        )
+
+    def test_canonical_bars_render_as_escaped_chart_lines(self) -> None:
+        deck = _canonical_deck()
+        deck["normalised_chordpro"]["sections"] = {
+            "Intro": {
+                "type": "instrumental",
+                "bars": [
+                    ["Em", "-", "E", "-"],
+                    ["A", "D", "G", "D"],
+                    ["<script>alert(1)</script>"],
+                ],
+                "render": {"bars_per_line": 2},
+            }
+        }
+        deck["arrangement"] = {"sequence": [{"section": "Intro"}]}
+
+        marp = generate_practice_marp(deck)
+
+        self.assertIn("| Em - E - | A D G D |", marp)
+        self.assertNotIn("<script>", marp)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", marp)
 
     def test_rejects_legacy_top_level_shape(self) -> None:
         legacy_deck = {
@@ -342,225 +306,27 @@ class GeneratePracticeMarpTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "canonical deck shape"):
             generate_practice_marp(legacy_deck)
 
-    def test_instrumental_bars_render_with_spaces_and_allow_sustain_dashes(
-        self,
-    ) -> None:
-        deck = {
-            "request": {"title": "Bar Format Test"},
-            "metadata": {
-                "title": "Bar Format Test",
-                "authors": ["Example"],
-                "target_key": "G",
-                "bpm": "unknown",
-                "time_signature": "4/4",
-                "capo": "none",
-            },
-            "sources": {
-                "metadata": [{"label": "test"}],
-                "lyrics_chords": [{"label": "test"}],
-            },
-            "normalised_chordpro": {
-                "sections": {
-                    "Intro": {
-                        "type": "instrumental",
-                        "bars": [
-                            ["Em", "-", "E", "-"],
-                            ["G", "D"],
-                            [],
-                            "| Custom Bar |",
-                            "Plain bar text",
-                        ],
-                    }
-                }
-            },
-            "arrangement": {"sequence": [{"section": "Intro"}]},
-            "render": {"mode": "practice"},
-        }
 
-        marp = generate_practice_marp(deck)
+class SkillIndependenceTests(unittest.TestCase):
+    def test_skill_python_files_do_not_import_app_or_flask(self) -> None:
+        skill_root = Path(__file__).resolve().parents[1]
+        python_files = [
+            path
+            for path in skill_root.rglob("*.py")
+            if "__pycache__" not in path.parts
+        ]
+        self.assertTrue(python_files)
 
-        self.assertIn('<div class="bar-line">| Em - E - |</div>', marp)
-        self.assertIn('<div class="bar-line">| G D |</div>', marp)
-        self.assertIn('<div class="bar-line">| |</div>', marp)
-        self.assertIn('<div class="bar-line">| Custom Bar |</div>', marp)
-        self.assertIn('<div class="bar-line">Plain bar text</div>', marp)
-
-    def test_bars_per_line_groups_consecutive_bars_into_single_div(
-        self,
-    ) -> None:
-        deck = {
-            "request": {"title": "Bars Per Line Test"},
-            "metadata": {
-                "title": "Bars Per Line Test",
-                "authors": ["Example"],
-                "target_key": "G",
-                "bpm": "unknown",
-                "time_signature": "4/4",
-                "capo": "none",
-            },
-            "sources": {
-                "metadata": [{"label": "test"}],
-                "lyrics_chords": [{"label": "test"}],
-            },
-            "normalised_chordpro": {
-                "sections": {
-                    "Intro": {
-                        "type": "instrumental",
-                        "render": {"bars_per_line": 2},
-                        "bars": [
-                            ["Em", "-", "E", "-"],
-                            ["A", "D", "G", "D"],
-                            ["B", "E"],
-                            ["C", "F"],
-                        ],
-                    }
-                }
-            },
-            "arrangement": {"sequence": [{"section": "Intro"}]},
-            "render": {"mode": "practice"},
-        }
-
-        marp = generate_practice_marp(deck)
-
-        self.assertIn(
-            '<div class="bar-line">| Em - E - | A D G D |</div>', marp
-        )
-        self.assertIn('<div class="bar-line">| B E | C F |</div>', marp)
-        self.assertEqual(marp.count('<div class="bar-line">'), 2)
-
-    def test_bars_per_line_falls_back_to_one_for_invalid_values(self) -> None:
-        deck = {
-            "request": {"title": "Bars Per Line Fallback Test"},
-            "metadata": {
-                "title": "Bars Per Line Fallback Test",
-                "authors": ["Example"],
-                "target_key": "G",
-                "bpm": "unknown",
-                "time_signature": "4/4",
-                "capo": "none",
-            },
-            "sources": {
-                "metadata": [{"label": "test"}],
-                "lyrics_chords": [{"label": "test"}],
-            },
-            "normalised_chordpro": {
-                "sections": {
-                    "Intro": {
-                        "type": "instrumental",
-                        "render": {"bars_per_line": 0},
-                        "bars": [["G", "D"], ["A", "E"]],
-                    }
-                }
-            },
-            "arrangement": {"sequence": [{"section": "Intro"}]},
-            "render": {"mode": "practice"},
-        }
-
-        marp = generate_practice_marp(deck)
-
-        self.assertIn('<div class="bar-line">| G D |</div>', marp)
-        self.assertIn('<div class="bar-line">| A E |</div>', marp)
-
-    def test_bar_cells_render_prettified_extensions_and_bass(self) -> None:
-        # Bars hold the same kind of chord strings as lyric lines, so the
-        # :func:`format_chord_inner` renderer should apply here too:
-        # extensions in <sup>, slash bass wrapped in <span class="bass">,
-        # and accidental-as-music-glyph when an ASCII ``#`` is given.
-        deck = {
-            "request": {"title": "Altered Bar Test"},
-            "metadata": {
-                "title": "Altered Bar Test",
-                "authors": ["Example"],
-                "target_key": "G",
-                "bpm": "unknown",
-                "time_signature": "4/4",
-                "capo": "none",
-            },
-            "sources": {
-                "metadata": [{"label": "test"}],
-                "lyrics_chords": [{"label": "test"}],
-            },
-            "normalised_chordpro": {
-                "sections": {
-                    "Intro": {
-                        "type": "instrumental",
-                        "bars": [
-                            "G7b9 D/F# - E",
-                            ["Bm7b5", "A7b9"],
-                        ],
-                    }
-                }
-            },
-            "arrangement": {"sequence": [{"section": "Intro"}]},
-            "render": {"mode": "practice"},
-        }
-
-        marp = generate_practice_marp(deck)
-
-        # String-bar cell with altered dominant renders the extension in
-        # <sup> and the bass with a music-sharp glyph inside <span class="bass">.
-        self.assertIn("<sup>7</sup>", marp)
-        self.assertIn("<sup>\u266d9</sup>", marp)
-        self.assertIn('<span class="bass">/F\u266f</span>', marp)
-
-        # Sustain dashes still render as plain text (no <span>/<sup> wrapping).
-        self.assertIn("- E", marp)
-
-    def test_bar_cell_sustain_dashes_and_custom_strings_pass_through(self) -> None:
-        # Non-chord content (sustain dashes, custom bar labels) goes through
-        # ``format_chord_inner``'s invalid-input escape, so the final markup
-        # is plain text — no spurious <sup> or <span class="bass"> wrapping.
-        deck = {
-            "request": {"title": "Bar Plain Text"},
-            "metadata": {
-                "title": "Bar Plain Text",
-                "authors": ["Example"],
-                "target_key": "G",
-                "bpm": "unknown",
-                "time_signature": "4/4",
-                "capo": "none",
-            },
-            "sources": {
-                "metadata": [{"label": "test"}],
-                "lyrics_chords": [{"label": "test"}],
-            },
-            "normalised_chordpro": {
-                "sections": {
-                    "Intro": {
-                        "type": "instrumental",
-                        "bars": [
-                            ["Em", "-", "E", "-"],
-                            "| N.C. |",
-                        ],
-                    }
-                }
-            },
-            "arrangement": {"sequence": [{"section": "Intro"}]},
-            "render": {"mode": "practice"},
-        }
-
-        marp = generate_practice_marp(deck)
-
-        # Existing plain-text bar expectations still hold.
-        self.assertIn('<div class="bar-line">| Em - E - |</div>', marp)
-        # ``N.C.`` is not a recognised chord; the renderer falls back to
-        # escaped raw text. Critically it stays outside any <sup>/<span>.
-        self.assertIn("N.C.", marp)
-
-    def test_bar_cells_html_escape_user_strings(self) -> None:
-        # A user-authored bar string that contains HTML-like characters
-        # must be HTML-escaped, not rendered as raw markup. The renderer's
-        # escape happens inside ``format_chord_inner`` via the invalid-
-        # input fallback.
-        from band_deck_helpers import render_section_lines
-
-        rendered = render_section_lines(
-            {"type": "instrumental", "bars": [["<script>alert(1)</script>"]]},
-            [],
-        )
-        # No live <script> tag should reach the output.
-        assert "<script>" not in "".join(rendered)
-        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in "".join(rendered)
+        for path in python_files:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            roots: set[str] = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    roots.update(alias.name.split(".")[0] for alias in node.names)
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    roots.add(node.module.split(".")[0])
+            self.assertNotIn("src", roots, f"{path} imports app code")
+            self.assertNotIn("flask", roots, f"{path} imports Flask")
 
 
 class RenderOptionConfigurationTests(unittest.TestCase):

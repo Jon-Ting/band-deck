@@ -1,72 +1,57 @@
 # Marp Style Guide
 
-Band practice decks should be dense enough for musicians and plain enough to read quickly.
+The shared Band-Deck renderer (`band_deck_core/marp_generator.py`) is the single source of truth for slide layout and CSS. The skill scripts use it through `band_deck_core/canonical.py`, so the style guide below describes the shared output.
 
-## Slide Types
+## Slide Styles
 
-- Review overview: title, authors, key, BPM, time signature, capo, full song map, source warnings, verification notes.
-- Practice overview: title, key, BPM, time signature, capo, full song map, unresolved warnings only.
-- Section: current section, chord-over-lyric lines, now/next/after context, section cues.
-- Cue: intro, instrumental, spoken cue, a cappella, stop, modulation, or ending.
-- Final review: unresolved metadata, source, copyright, fit, or render issues.
+Select `musician` (default) or `audience` with `deck.style` or `request.style`.
+
+### Musician
+
+- Title slide: brand stamp, title, metadata bar, authors, general practice notes, copyright and licence credits.
+- Section slides: section heading, navigation strip with the current section highlighted, metadata bar, chart lines with chords above lyrics, practice notes in the sidebar, and footer credits.
+- Long sections split at blank lines and the global line limit.
+- Pagination is on.
+- A missing or unknown key can be guessed from the chords and is marked `(guessed)`.
+
+### Audience
+
+- Title slide: title and authors only.
+- Section slides: centered lyrics only, using a guessed font size when no size is set.
+- Copyright and licence appear in the footer.
+- No chords, metadata bar, navigation strip, practice notes, or branding.
 
 ## Layout
 
 - Use 16:9.
 - Put chorded lyrics in the main column, with chords above the lyric line.
-- Put only now, next, after, and urgent cue information in the right column.
-- Keep metadata visible on every section slide.
-- Use red/orange for chords and blue for the current section marker.
-- Avoid decorative backgrounds and imagery unless requested.
-- Disable pagination in practice mode; section labels are the useful navigation.
-- Keep the full arrangement map on the overview or review slide only.
+- Keep metadata visible on every musician section slide.
+- Use the warm paper theme, indigo section marker, and orange-brown chords.
+- Keep the navigation strip on musician section slides only.
+- Use split headings such as `Verse 1 (1 of 2)` and `Verse 1 (2 of 2)`.
+- Put practice cues in the sidebar for musician section slides.
+- Source records and review notes stay in canonical YAML and command output; they are not drawn on slides.
 
-## Practice Mode Defaults
+## Optional Render Values
 
 <!-- render-options:start -->
 ```yaml
+deck:
+  style: musician
+
 render:
-  mode: practice
-  chord_layout: above_lyrics
-  show_full_song_map: false
-  show_pagination: false
-  overflow_strategy: split
   max_line_pairs_per_slide: 6
   font_size_px: 28
-  continuation_labels: true
-  theme: band_deck_light
 ```
+
+These render values are optional global overrides. Omit them to use the style defaults.
 
 Supported chart font sizes: 22–38px.
 <!-- render-options:end -->
 
-Use arrangement-entry `render` blocks for slide-specific density or font sizing:
+Top-level `max_line_pairs_per_slide` maps to the global line limit and is clamped to 2–10. `font_size_px` or `chart_font_px` maps to the global font size. For audience decks, omit the font size unless the user asked for a fixed value so the renderer can guess the best fit.
 
-```yaml
-arrangement:
-  sequence:
-    - section: Verse
-      render:
-        max_line_pairs_per_slide: 4
-        font_size_px: 26
-    - section: Chorus
-      render:
-        max_line_pairs_per_slide: 3
-        font_size_px: 34
-        chord_font_px: 30
-```
-
-Prefer `font_size_px` for shared chord/lyric sizing. Use `lyric_font_px`,
-`chord_font_px`, and `bar_font_px` only when a slide needs separate sizing.
-
-## Overflow Policy
-
-- Split long lyric/chord sections before shrinking text.
-- Split only at complete chord/lyric line-pair boundaries.
-- Label continuation slides as `Verse 1 cont.`, `Verse 1 cont. 2`, etc.
-- Repeat metadata and now/next/after context on every continuation slide.
-- Put long cues on the first slide or a separate cue slide; do not let cue text crowd lyrics.
-- Only shrink text after splitting, and do not go below 28px lyrics or 22px chords for practice projection.
+Per-entry `render` overrides, legacy review mode, and `bars_per_line` are not applied as slide-specific layout by the renderer. `bars` convert to plain chart lines; `bars_per_line` groups adjacent bars into one line.
 
 ## Rendering
 

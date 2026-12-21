@@ -22,10 +22,12 @@ normalised_chordpro:
 - Do not add missing lyrics or chords.
 - Convert inline chords to `[Chord]lyric` format.
 - Preserve highlighted lyric styling (the `scriptures` field and `.scripture` CSS class) written as `{{highlighted text}}`. Do not strip the double curly brackets or convert them to chords. For example, `We [G]{{sing}} with joy` highlights the word inside the double brackets.
-- **Use plain ASCII chord grammar (described below), not Unicode superscripts.** The shared grammar in `src/utils/chord_parser.py` recognises everything from `G` and `Bm` through `Bm7b5`, `G7b9`, `G7b9#11`, and `G7b9#11b13`. Unicode-typed chord text from older sources is normalised transparently on load.
+- **Use plain ASCII chord grammar (described below), not Unicode superscripts.** The shared grammar in `band_deck_core/chord_parser.py` recognises everything from `G` and `Bm` through `Bm7b5`, `G7b9`, `G7b9#11`, and `G7b9#11b13`. Unicode-typed chord text from older sources is normalised transparently on load.
 - Store instrumental progressions as bars when possible.
 - Split sections by musical function: intro, verse, pre-chorus, chorus, bridge, tag, ending.
 - Store uncertainty in `validation.human_review_required`.
+
+The shared renderer draws chord rows above lyric rows, with extensions as superscript markup and slash bass in a styled span.
 
 ## Instrumentals
 
@@ -35,34 +37,31 @@ For instrumental sections, prefer bar structure over spacing-only chord lines:
 IntroTurn:
   type: instrumental
   display_title: Intro / Turnaround
-  repeat: 2
   bars:
     - [Bm, G, D, A]
 ```
 
 ### Sustained Beats with `-`
 
-Use `-` inside a bar cell to indicate the previous chord rings through that beat. Cell contents are rendered inline between bars `| ... |`, separated by spaces, so `-[Em, -, E, -]` renders as `| Em - E - |`.
+Use `-` inside a bar cell to indicate the previous chord rings through that beat. Cell contents render inline between bars `| ... |`, separated by spaces, so `[Em, -, E, -]` renders as `| Em - E - |`.
 
 ```yaml
 IntroTurn:
   type: instrumental
-  repeat: 1
   bars:
-    - [Em, -, E, -]   # Em sustains for beats 1–2, E sustains for beats 3–4
+    - [Em, -, E, -]   # Em sustains for beats 1-2, E sustains for beats 3-4
     - [G, D, C, -]    # G, D, C, then rest
 ```
 
-List-based bars are always rendered with cells separated by spaces inside `| ... |` (e.g. `[G, D, C, G]` → `| G D C G |`). Single-string bars pass through unchanged, so use them when you need custom formatting.
+List-based bars are rendered with cells separated by spaces inside `| ... |` (for example `[G, D, C, G]` becomes `| G D C G |`). Single-string bars pass through unchanged, so use them when you need custom formatting. The canonical bridge passes these bars to the shared renderer as plain chart lines, so they use the renderer's normal lyric/chart line markup.
 
 ### Grouping Bars with `bars_per_line`
 
-To keep several bars on the same rendered line (so the bar boundary `|` stays visible for counting), set `bars_per_line` inside the section's `render` block. The default is `1`, which preserves the existing one-bar-per-line behaviour.
+To keep several bars on the same line (so the bar boundary `|` stays visible for counting), set `bars_per_line` inside the section's `render` block. The default is `1`.
 
 ```yaml
 Intro:
   type: instrumental
-  repeat: 1
   render:
     bars_per_line: 2
   bars:
@@ -72,22 +71,22 @@ Intro:
     - [C, F]
 ```
 
-With `bars_per_line: 2`, the rendered output becomes:
+With `bars_per_line: 2`, the rendered line content becomes:
 
-```
+```text
 | Em - E - | A D G D |
 | B E | C F |
 ```
 
-Adjacent bars share a single `|` between them. The schema clamps `bars_per_line` to `>= 1`; values of `0`, negative numbers, and non-integers fall back to `1`.
+Adjacent bars share a single `|` between them. Values of `0`, negative numbers, and non-integers fall back to `1`. `bars_per_line` is applied when canonical bars are converted to chart lines.
 
 ## Chord Handling
 
-Use the unified ASCII chord grammar owned by `src/utils/chord_parser.py`. The application auto-detects alterations, so author what the chart actually says without Unicode tricks.
+Use the unified ASCII chord grammar owned by `band_deck_core/chord_parser.py`. The parser auto-detects alterations, so author what the chart actually says without Unicode tricks.
 
 ### Accepted chord grammar
 
-```
+```text
 [A-G]                            Root letter.
 [b#]?                            Optional flat or sharp on the root.
 (m | maj | min |                 Quality (optional; default = major).

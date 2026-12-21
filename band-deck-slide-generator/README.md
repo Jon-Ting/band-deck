@@ -4,9 +4,18 @@ Reusable skill package for generating band-practice decks from song requests, so
 
 The workflow is source-traced and conservative: do not invent lyrics, chords, authors, arrangements, or copyright details.
 
-Practice decks are the default output: chords render above lyrics, section slides show now/next/after context instead of the full song map, and pagination is disabled. Use review mode when checking metadata, sources, licence state, or arrangement correctness before rehearsal.
+Marp generation uses the shared, app-independent core in `band_deck_core/marp_generator.py`. The skill converts canonical YAML to the shared song model and calls the same `generate_marp` function as the web app, so both paths produce the same slides. The skill imports no app modules.
 
-Long lyric sections split across continuation slides by default. The generator keeps chord/lyric pairs together, repeats the section context on each continuation slide, and avoids shrinking below practice-readable font floors. YAML can set global render defaults, and each arrangement entry can override `max_line_pairs_per_slide` and chart font sizes for the slides generated from that entry.
+`band_deck_core/` is a neutral package at the repository root. It contains no imports from the app or from the skill package. When the skill is extracted later, copy `band_deck_core/` (including its `assets/` folder) to `band-deck-slide-generator/scripts/band_deck_core/`. That `scripts/` directory is already on Python's import path for the CLI scripts and tests. No app code is needed.
+
+Standalone skill dependencies: Python 3.11+ or later, PyYAML, and jsonschema. Tests need pytest. HTML, PDF, and PPTX rendering also need the Marp CLI.
+
+Decks use Band-Deck slide styles:
+
+- `musician` (default): warm paper theme, brand stamp, navigation strip, chords above lyrics, metadata, practice notes, footer credits, and pagination.
+- `audience`: centered lyrics only, with an auto-guessed font size and copyright/license footer.
+
+Long sections split at line boundaries and use `Section (1 of 2)` headings. Shared renderer behavior replaces the old skill-only Now / Next / After sidebar, `cont.` labels, review mode, and per-slide render overrides.
 
 ## Target Architecture
 
@@ -17,7 +26,7 @@ Band Deck Slide Generator Skill
   ChordPro Normalisation Module
   Arrangement Module
   Deck Input Builder
-  Marp Deck Generator
+  Shared Renderer Bridge
   Renderer
   QA/Validation
 ```
@@ -25,6 +34,7 @@ Band Deck Slide Generator Skill
 ## Files
 
 ```text
+band_deck_core/                (repository root; neutral shared code; copy to scripts/band_deck_core/ when extracting)
 schema/song-deck.schema.yaml
 docs/source-and-copyright.md
 docs/workflow.md
@@ -63,7 +73,7 @@ band-deck-slide-generator/scripts/render_marp.sh song.marp.md html
 band-deck-slide-generator/scripts/render_marp.sh song.marp.md pdf
 ```
 
-To regenerate both Marp and HTML for saved song YAML files, run:
+To regenerate Marp, HTML, and PPTX for canonical song YAML files, run:
 
 ```bash
 python band-deck-slide-generator/scripts/regenerate_outputs.py song.yaml
@@ -87,7 +97,14 @@ verification:
 
 Use `schema/song-deck.schema.yaml` as the contract between modules. Non-canonical top-level shapes are rejected instead of being adapted.
 
-Global practice defaults live under top-level `render`:
+Select the shared slide style with `deck.style` (or `request.style`):
+
+```yaml
+deck:
+  style: musician
+```
+
+Optional global render values map to renderer options:
 
 <!-- render-options:start -->
 ```yaml
@@ -96,20 +113,14 @@ render:
   font_size_px: 28
 ```
 
+These render values are optional global overrides. Omit them to use the style defaults.
+
 Supported chart font sizes: 22–38px.
 <!-- render-options:end -->
 
-Per-slide-group overrides live on arrangement entries:
+`max_line_pairs_per_slide` is clamped by the renderer to 2–10. `font_size_px` or `chart_font_px` sets a global chart size.
 
-```yaml
-arrangement:
-  sequence:
-    - section: Verse
-      render:
-        max_line_pairs_per_slide: 4
-        font_size_px: 26
-        chord_font_px: 22
-```
+Instrumental `bars` become plain chart lines such as `| Em - E - |`. Per-entry `render` overrides, arrangement `label`/`cue` text, review mode, and source panels stay in canonical YAML for compatibility but are not drawn on slides.
 
 ## Copyright Caution
 

@@ -13,9 +13,9 @@ Flask App
        ├── routes/api.py               ← HTTP boundary; thin handlers only
        │
        ├── utils/search.py             ← Pluggable chord/lyric scrapers + chord transposition
-       ├── utils/yaml_converter.py     ← Raw chart data → typed SongYAML
+       ├── utils/yaml_converter.py     ← Facade for band_deck_core/yaml_converter.py
        ├── utils/yaml_api.py           ← /generate_yaml response builder
-       ├── utils/marp_generator.py     ← SongYAML → Marp markdown
+       ├── utils/marp_generator.py     ← Facade for band_deck_core/marp_generator.py
        ├── utils/html_renderer.py      ← Marp markdown → HTML via Marp CLI
        ├── utils/preview.py            ← /preview & /regenerate orchestration
        ├── utils/song_validator.py     ← Validation + overflow estimation
@@ -25,6 +25,8 @@ Flask App
                  │
                  └── data/saved_slides/   ← .yaml / .marp.md / .html / .json artefacts
 ```
+
+`band_deck_core/` is a neutral, standard-library-only package at the repository root. It owns the shared chord and ChordPro parsers, `SongYAML` models, converter, slide layout, brand asset, canonical deck adapter, and Marp renderer. The matching `src/utils/` modules are thin compatibility facades that re-export it. The `band-deck-slide-generator` skill imports `band_deck_core` directly. Neither the app nor the skill imports the other, so the skill can be extracted later by copying `band_deck_core/` with it.
 
 ---
 
@@ -75,10 +77,22 @@ Flask App
 - Records the song page URL, writer, original key, and CCLI number when the source provides them.
 
 ### `src/utils/yaml_converter.py`
-- Converts the raw scraped output from `search.py` (plain-text sections with chord/lyric lines) into a typed `SongYAML` dataclass tree (`src/utils/yaml_models.py`).
+- Compatibility facade for `band_deck_core/yaml_converter.py`.
+- Converts raw scraped output from `search.py` (plain-text sections with chord/lyric lines) into a typed `SongYAML` dataclass tree (`band_deck_core/yaml_models.py`).
 - Infers section types (`verse`, `chorus`, `bridge`, `intro`, …) from section names via `infer_section_type()`.
 
+### `band_deck_core/`
+- Neutral shared package with no imports from `src/`, the skill package, or Flask.
+- `chord_parser.py`: shared chord grammar, transposer, and chord HTML helpers.
+- `chordpro_parser.py`: ChordPro parsing, highlight spans, and scripture markup.
+- `yaml_models.py` and `yaml_converter.py`: `SongYAML` dataclasses and raw chart conversion.
+- `slide_layout.py`: section/slide splitting and practice-note keys.
+- `brand.py` and `assets/band-deck-stamp.svg`: bundled brand stamp for standalone decks.
+- `canonical.py`: `SongYAML` ↔ canonical deck conversion and `marp_from_canonical`.
+- `marp_generator.py`: shared Marp slide renderer for the app and skill.
+
 ### `src/utils/marp_generator.py`
+- Compatibility facade for `band_deck_core/marp_generator.py`.
 - `generate_marp(song, style, options)` — emits a Marp markdown deck for either the `musician` (chords, notes, navigation) or `audience` (centered lyrics using the Font Size setting, with a default guess that fits the longest lyric line, and copyright and license number) preset.
 - Anchors chord columns above the syllable they apply to so the chord stays aligned with its lyric in the rendered HTML.
 - Emits an embedded `<style>` block with the band's typography preferences and slide theme (see `_css_template` for the exact rule set). All slides use a warm paper backdrop with soft indigo and amber light washes, a slim brand bar at the top, and a quiet sound-ring motif in the bottom-right corner.
@@ -101,7 +115,7 @@ Flask App
 - `runtime.py` — plan, run, and approve manager for `POST /api/agent/plan`, `POST /api/agent/runs`, `GET /api/agent/runs/<id>`, `POST /api/agent/runs/<id>/approve`, and the G3/G4 file downloads. It enforces step and time limits, keeps the elapsed time budget across approval, and stores `limits`, `metrics`, and per-step `model`, `prompt_version`, and `duration_ms` in each run record.
 - `runs.py` — JSON run records in `data/runs/<run_id>.json`.
 - `config.py` — AI mode, provider, and limit environment settings. `assist` and `agent` currently select the same fixed pipeline; see ADR-015.
-- `llm.py` — optional OpenAI-compatible JSON completion adapter (`BAND_DECK_AI_BASE_URL`, `BAND_DECK_AI_API_KEY`, `BAND_DECK_AI_MODEL`), with one retry by default and a `MeteredProvider` wrapper for AI call and cost limits. The wrapper meters each retry attempt and failed-attempt usage.
+- `llm.py` — optional OpenAI-compatible JSON completion adapter (`BAND_DECK_AI_BASE_URL`, `BAND_DECK_AI_API_KEY`, `BAND_DECK_AI_MODEL`), with one retry by default and a `MeteredProvider` wrapper for AI call, prompt token, completion token, and cost limits. The wrapper meters each retry attempt and failed-attempt usage.
 - `guardrails.py` — detects instruction-like phrases in untrusted scraped text, replaces matching lines before AI calls, and adds a review note.
 - `evaluation.py` / `eval_fixtures.json` — offline evaluation harness and fixed G1-G4 plus failure-path fixtures that report match, validation, edit, fallback, latency, and cost measures without network or Marp calls.
 - `conductor.py` — optional AI request parsing with structured-field precedence and deterministic fallback.
@@ -113,9 +127,11 @@ Flask App
 - `text_request.py` — deterministic parser for simple free-text deck requests.
 
 ### `src/utils/skill_adapter.py`
-- Translates app `SongYAML` data to the canonical deck shape required by `band-deck-slide-generator/`, and back.
-- Injects safe defaults for missing metadata and sources so the portable skill package accepts the result.
-- Keeps the skill package Flask-free; the adapter lives on the app side.
+- Compatibility facade for `band_deck_core/canonical.py`.
+- Translates app `SongYAML` data to the canonical deck shape, and back.
+- `marp_from_canonical` renders canonical YAML through shared `generate_marp`; the skill scripts call it so app and skill slides share one renderer.
+- Injects safe defaults for missing metadata and sources so the canonical contract accepts the result.
+- Does not import skill code; the shared core has no Flask or app imports.
 
 ### `src/utils/compiler.py`
 - `compile_slides_html(slide_ids)` — merges saved slides into a single HTML deck with a clickable index page. The output is an HTML file (not a binary presentation): slides load via anchors pointing at the per-deck `<section id="…">` blocks.

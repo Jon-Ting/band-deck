@@ -6,6 +6,7 @@ Title:
 Artist:
 Target key:
 Requested outputs: YAML, Marp, HTML/PDF
+Slide style (musician or audience): musician
 
 ## Metadata I Already Know
 
@@ -36,19 +37,17 @@ Use ChordPro where possible. Only include lyrics/chords you are allowed to provi
 
 ## Practice Notes
 
-Intro:
+Use section names and split/repeat keys from the shared data model, such as `general`, `Verse 1`, `Verse 1 (slide 2)`, or `Chorus (repeat 2)`.
+
+General:
 
 - 
 
-Harmony:
+Verse 1:
 
 - 
 
-Instrument cues:
-
-- 
-
-Dynamics:
+Chorus:
 
 - 
 
@@ -64,10 +63,6 @@ Other notes:
 
 Global max line pairs per slide:
 Global chart font size px:
-
-Per-section or per-slide overrides:
-
-- 
 
 ## Source Preferences
 
