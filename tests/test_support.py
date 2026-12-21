@@ -22,7 +22,6 @@ class TestSupportStatus:
 
     def test_default_appeal_uses_ko_fi_url(self, monkeypatch):
         monkeypatch.delenv("BAND_DECK_DONATE_URL", raising=False)
-        monkeypatch.delenv("BAND_DECK_DONATE_LABEL", raising=False)
         monkeypatch.delenv("BAND_DECK_COST_NOTE", raising=False)
 
         status = get_support_status()
@@ -37,7 +36,6 @@ class TestSupportStatus:
 
     def test_empty_url_disables_appeal(self, monkeypatch):
         monkeypatch.setenv("BAND_DECK_DONATE_URL", "")
-        monkeypatch.delenv("BAND_DECK_DONATE_LABEL", raising=False)
         monkeypatch.delenv("BAND_DECK_COST_NOTE", raising=False)
 
         status = get_support_status()
@@ -47,14 +45,13 @@ class TestSupportStatus:
 
     def test_valid_https_url_enables_appeal(self, monkeypatch):
         monkeypatch.setenv("BAND_DECK_DONATE_URL", "https://ko-fi.com/banddeck")
-        monkeypatch.setenv("BAND_DECK_DONATE_LABEL", "Buy us a coffee")
         monkeypatch.setenv("BAND_DECK_COST_NOTE", "about $5 per month for hosting")
 
         status = get_support_status()
 
         assert status["enabled"] is True
         assert status["url"] == "https://ko-fi.com/banddeck"
-        assert status["button_label"] == "Buy us a coffee"
+        assert status["button_label"] == DEFAULT_BUTTON_LABEL
         assert status["cost_note"] == "about $5 per month for hosting"
 
     def test_unsafe_or_invalid_urls_disable_appeal(self, monkeypatch):
@@ -78,7 +75,6 @@ class TestSupportStatus:
 
     def test_url_with_port_is_accepted(self, monkeypatch):
         monkeypatch.setenv("BAND_DECK_DONATE_URL", "https://example.com:8443/donate")
-        monkeypatch.delenv("BAND_DECK_DONATE_LABEL", raising=False)
         monkeypatch.delenv("BAND_DECK_COST_NOTE", raising=False)
 
         status = get_support_status()
@@ -88,14 +84,13 @@ class TestSupportStatus:
 
     def test_whitespace_is_trimmed_and_fields_are_capped(self, monkeypatch):
         monkeypatch.setenv("BAND_DECK_DONATE_URL", "  https://example.com/donate  ")
-        monkeypatch.setenv("BAND_DECK_DONATE_LABEL", "  Give  ")
         monkeypatch.setenv("BAND_DECK_COST_NOTE", "x" * 400)
 
         status = get_support_status()
 
         assert status["enabled"] is True
         assert status["url"] == "https://example.com/donate"
-        assert status["button_label"] == "Give"
+        assert status["button_label"] == DEFAULT_BUTTON_LABEL
         assert len(status["cost_note"]) == MAX_COST_NOTE_LENGTH
 
 
@@ -116,7 +111,6 @@ class TestSupportEndpoint:
 
     def test_support_endpoint_uses_default_url(self, monkeypatch):
         monkeypatch.delenv("BAND_DECK_DONATE_URL", raising=False)
-        monkeypatch.delenv("BAND_DECK_DONATE_LABEL", raising=False)
         monkeypatch.delenv("BAND_DECK_COST_NOTE", raising=False)
 
         response = make_client().test_client().get("/api/support")
